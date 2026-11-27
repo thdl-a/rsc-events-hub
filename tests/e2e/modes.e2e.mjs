@@ -1,0 +1,110 @@
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import crypto from "node:crypto";
+const __D = (() => { const H = (m) => Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hourCycle: "h23", hour: "2-digit" }).format(new Date(m)));
+  const fwd = (m) => { while (H(m) < 12) m += 1800e3; return m; }; const now = Date.now(); const slot = Math.floor(now / 1800e3) * 1800e3;
+  let open = slot; while (H(open) < 12) open -= 1800e3; const close = fwd(slot + 3600e3), cc = fwd(slot + 3600e3), start = fwd(Math.max(close, cc) + 3600e3);
+  const I = (m) => new Date(m).toISOString(); return { startTime: I(start), signupClose: I(close), withdrawDeadline: I(close), checkinOpen: I(open), checkinClose: I(cc) }; })();
+
+const [ROOT, STATE] = process.argv.slice(2); process.chdir(ROOT);
+const B = "http://localhost:8788";
+const sql = (q) => JSON.parse(execFileSync("npx", ["wrangler", "d1", "execute", "events", "--local", "--persist-to", STATE, "--json", "--command", q], { stdio: ["ignore", "pipe", "ignore"] }).toString())[0].results;
+const secret = fs.readFileSync(".dev.vars", "utf8").match(/^SESSION_SECRET=(.+)$/m)[1].trim();
+const mint = (id) => { const v = Buffer.from(JSON.stringify({ discordId: id, username: "t", exp: Math.floor(Date.now() / 1000) + 1800 })).toString("base64url"); return `session=${v}.${crypto.createHmac("sha256", secret).update(v).digest("base64url")}`; };
+const call = async (who, method, p, body) => { const r = await fetch(B + p, { method, headers: { Cookie: who, Origin: B, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, ...(await r.json().catch(() => ({}))) }; };
+let fails = 0; const ok = (c, m, x = "") => { console.log(`${c ? "PASS" : "FAIL"} ${m}${c ? "" : " " + JSON.stringify(x).slice(0, 400)}`); if (!c) fails++; };
+for (let i = 0; i < 60 && !(await fetch(B + "/api/me").then(() => true).catch(() => false)); i++) await new Promise((r) => setTimeout(r, 500));
+const { s: sheetId, t: tierJson } = sql("SELECT contracts_sheet_id s, tier_order t FROM settings")[0];
+const order = JSON.parse(tierJson).map((x) => x.toLowerCase());
+const div = (tier) => { const i = order.indexOf(tier.toLowerCase()); return i < 3 ? "upper" : i >= order.length - 3 ? "lower" : "mid"; };
+const csv = await (await fetch(`https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:csv&sheet=Contracts`)).text();
+const rows = csv.split("\n").slice(1).map((l) => l.split('","').map((x) => x.replace(/"/g, ""))).filter((r) => /^RSC\d+$/.test(r[0]) && Number(r[5]) > 0 && r[9] && order.includes(r[9].toLowerCase()));
+const pickDiv = (d, n) => rows.filter((r) => div(r[9]) === d).slice(0, n);
+const people = [...pickDiv("upper", 2), ...pickDiv("mid", 3), ...pickDiv("lower", 3)].map((r, i) => ({ d: String(995000000000000001n + BigInt(i)), rsc: r[0], tier: r[9], mmr: Number(r[5]), div: div(r[9]) }));
+sql(people.map((p) => `INSERT INTO links (discord_id, rsc_id) VALUES ('${p.d}','${p.rsc}')`).join(";"));
+people.forEach((p) => (p.c = mint(p.d)));
+const A = mint("998000000000000001");
+const iso = (s) => new Date(Date.now() + s * 1000).toISOString();
+const dates = { startTime: __D.startTime, signupClose: __D.signupClose, withdrawDeadline: __D.withdrawDeadline, checkinOpen: __D.checkinOpen, checkinClose: __D.checkinClose };
+const st = (s) => call(A, "POST", "/api/admin/tournament/status", { status: s });
+const view = () => call(A, "GET", "/api/tournament");
+const reset = () => sql("DELETE FROM reports; DELETE FROM series; DELETE FROM team_members; DELETE FROM reports; DELETE FROM series; DELETE FROM teams; DELETE FROM brackets; DELETE FROM signups; DELETE FROM tournament");
+
+// ===== validation =====
+await call(A, "POST", "/api/admin/tournament", { name: "V" });
+const put = (config) => call(A, "PUT", "/api/admin/tournament", { config: { bestOf: { default: 3, semis: 5, final: 5 }, ...config } });
+const morning = new Date(Date.UTC(2026, 11, 5, 14, 0)).toISOString(); // 9:00 AM ET
+ok(/12:00 PM/.test((await put({ startTime: morning })).error ?? ""), "start before noon ET rejected");
+ok((await put({ startTime: new Date(Date.UTC(2026, 11, 5, 23, 30)).toISOString() })).ok, "6:30 PM ET start accepted");
+ok(/12:00 PM/.test((await put({ startTime: new Date(Date.UTC(2026, 11, 6, 5, 0)).toISOString() })).error ?? ""), "midnight ET start rejected");
+ok((await put({ gameMode: "hoops", teamSize: 3 })).status === 400, "Hoops 3v3 rejected");
+ok((await put({ gameMode: "rumble", teamSize: 2 })).status === 400, "Rumble 2v2 rejected");
+ok((await put({ gameMode: "standard", teamSize: 2, signupType: "team" })).status === 400, "2v2 full-team-only rejected");
+ok((await put({ gameMode: "dropshot", teamSize: 3, signupType: "team" })).ok, "Dropshot 3v3 full team ok");
+ok((await put({ gameMode: "standard", teamSize: 1, signupType: "mixed", mmrCap: 3000, tier: order[0] })).ok, "1v1 accepted");
+let c = (await view()).config;
+ok(c.signupType === "solo" && c.mmrCap === null && c.tier?.toLowerCase() === order[0], "1v1 forces individual signups, clears cap, keeps tier limit", c);
+await put(dates);
+let r = await st("signups_open");
+ok(r.ok, "1v1 without a split opens (one bracket)", r);
+reset();
+
+// ===== 1v1 Mid division =====
+await call(A, "POST", "/api/admin/tournament", { name: "1v1 Mid" });
+await put({ ...dates, gameMode: "standard", teamSize: 1, split: "division", offered: ["mid"] });
+ok((await st("signups_open")).ok, "1v1 opens with division");
+const ups = people.filter((p) => p.div === "upper"), mids = people.filter((p) => p.div === "mid"), lows = people.filter((p) => p.div === "lower");
+r = await call(ups[0].c, "POST", "/api/tournament/signup");
+ok(r.status === 403 && /no bracket/.test(r.error) && /Upper/.test(r.error), "Upper player blocked from a Mid-only 1v1", r);
+let me = (await call(ups[0].c, "GET", "/api/tournament")).me;
+ok(!me.canSignup && /no bracket/.test(me.signupBlockedReason), "blocked reason shown to Upper player");
+for (const p of [...mids, ...lows]) ok((await call(p.c, "POST", "/api/tournament/signup")).ok, `${p.div} (${p.tier}) can enter Mid`);
+ok((await call(mids[0].c, "POST", "/api/tournament/team", { name: "x", members: [] })).status === 400, "1v1: no teams");
+await st("signups_closed");
+
+ok((await st("team_review")).ok, "1v1 team review");
+let v = await view();
+ok(v.teams.length === 6 && v.teams.every((t) => t.members.length === 1 && t.name === t.members[0].name) && v.waitlist.length === 0 && v.dropped.length === 0, "1v1: 6 entries named after players (no check-in), no waitlist, nobody dropped", { t: v.teams.length, w: v.waitlist.length, d: v.dropped?.length });
+ok(v.teams.every((t) => !t.issues.length), "1v1 entries have no issues");
+ok((await st("live")).ok, "1v1 bracket starts");
+v = await view();
+const seeded = v.bracket.series.flatMap((s) => [s.teamA, s.teamB]).filter(Boolean).reduce((m, t) => m.set(t.id, t), new Map());
+const bySeed = [...seeded.values()].sort((a, b) => a.seed - b.seed);
+const info = (teamId) => { const n = v.teams.find((t) => t.id === teamId).members[0]; return people.find((p) => p.rsc === n.rscId); };
+const tiersBySeed = bySeed.map((t) => order.indexOf(info(t.id).tier.toLowerCase()));
+ok(tiersBySeed.every((x, i) => i === 0 || x >= tiersBySeed[i - 1]), `1v1 seeded by tier (${bySeed.map((t) => info(t.id).tier).join(" > ")})`);
+const sameTier = bySeed.filter((t, i) => i > 0 && info(t.id).tier === info(bySeed[i - 1].id).tier);
+ok(sameTier.every((t) => { const i = bySeed.indexOf(t); return info(t.id).mmr <= info(bySeed[i - 1].id).mmr; }), "ties broken by MMR (desc)");
+const ready = v.bracket.series.find((s) => s.status === "ready");
+const pa = people.find((p) => p.rsc === v.teams.find((t) => t.id === ready.teamA.id).members[0].rscId);
+const pb = people.find((p) => p.rsc === v.teams.find((t) => t.id === ready.teamB.id).members[0].rscId);
+await call(pa.c, "POST", `/api/series/${ready.id}/report`, { us: 2, them: 1 });
+ok((await call(pb.c, "POST", `/api/series/${ready.id}/confirm`)).ok, "1v1 report + confirm works");
+reset();
+
+// ===== Hoops 2v2 mixed =====
+await call(A, "POST", "/api/admin/tournament", { name: "Hoops" });
+ok((await put({ ...dates, gameMode: "hoops", teamSize: 2, signupType: "mixed" })).ok, "Hoops 2v2 mixed");
+await st("signups_open");
+const P = people;
+ok((await call(P[0].c, "POST", "/api/tournament/team", { name: "Duo", members: [P[1].rsc, P[2].rsc] })).status === 400, "2v2 team: only 1 teammate allowed");
+const duo = await call(P[0].c, "POST", "/api/tournament/team", { name: "Duo", members: [P[1].rsc] });
+ok(duo.ok, "premade duo created", duo);
+ok((await call(P[0].c, "POST", "/api/tournament/team/invite", { rscId: P[2].rsc })).status === 400, "duo full with 1 pending invite");
+await call(P[1].c, "POST", `/api/tournament/invites/${duo.teamId}/accept`);
+for (let i = 2; i < 7; i++) await call(P[i].c, "POST", "/api/tournament/signup"); // 5 solos
+ok((await put({ teamSize: 3, gameMode: "standard" })).status === 400, "can't change team size after signups");
+await st("signups_closed");
+await st("team_review");
+v = await view();
+const gen = v.teams.filter((t) => t.generated), pre = v.teams.filter((t) => !t.generated);
+ok(pre.length === 1 && gen.length === 2 && gen.every((t) => t.members.length === 2) && v.waitlist.length === 1, "2v2: duo kept, 5 solos → 2 duos + 1 waitlist", { pre: pre.length, gen: gen.length, w: v.waitlist.length });
+ok(v.teams.every((t) => !t.issues.length), "no issues");
+r = await call(A, "POST", "/api/admin/tournament/status", { status: "live", format: "swiss" });
+ok(r.status === 400, "unknown format rejected");
+r = await call(A, "POST", "/api/admin/tournament/status", { status: "live", format: "double" });
+ok(r.ok && (await view()).brackets[0].format === "double", "double elimination starts with 3 teams", r);
+ok((await st("team_review")).ok, "back to team review");
+ok((await st("live")).ok, "Hoops bracket starts (single default)");
+ok((await view()).brackets[0].format === "single", "format stored as single");
+console.log(fails ? `\n${fails} FAILED` : "\nALL PASSED");

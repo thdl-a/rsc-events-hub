@@ -1,0 +1,168 @@
+// Shared helpers for all pages: escaping, theme, header, toast, API calls.
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const $ = (id) => document.getElementById(id);
+
+const STATUS_LABEL = { draft: "Draft", signups_open: "Signups open", signups_closed: "Signups closed", team_review: "Team review", live: "Live", complete: "Complete", exported: "Exported" };
+const STATUS_PILL = { signups_open: "ok", team_review: "warn", live: "live", complete: "ok" };
+const fmt = (iso) => (iso ? new Date(iso).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" }) : "—");
+
+// Admin schedules are entered in US Eastern regardless of the admin's own timezone.
+const TZ = "America/New_York";
+function etParts(ms) {
+  return Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: TZ, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })
+    .formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+}
+/** "2026-11-27" + "19:30" (Eastern wall time) → epoch ms. */
+function etToMs(date, hm) {
+  const [y, mo, d] = date.split("-").map(Number), [h, mi] = hm.split(":").map(Number);
+  const want = Date.UTC(y, mo - 1, d, h, mi);
+  let guess = want;
+  for (let i = 0; i < 3; i++) { const p = etParts(guess); guess += want - Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute); }
+  return guess;
+}
+
+/** fetch JSON; throws Error(message) on failure. */
+async function api(path, method = "GET", body) {
+  const res = await fetch(path, { method, headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) { const e = new Error(data.error || `Request failed (${res.status})`); if (data.needsConfirm) e.needsConfirm = true; if (data.gate) e.gate = data.gate; throw e; }
+  return data;
+}
+
+/**
+ * Re-run a page's load() every `every()` ms (default 30 s; players 2 min, staff 1 min) while the tab is visible, so signups, reports and bracket moves show up without a reload.
+ * Never while someone is typing in a field, and `skip()` can hold it back (an open editor, a page that has nothing live).
+ */
+function autoRefresh(load, skip = () => false, every = () => 30000) {
+  let busy = false, last = Date.now();
+  const tick = async (force) => {
+    if (busy || document.hidden || skip() || (force !== true && Date.now() - last < every() - 1000)) return;
+    const a = document.activeElement;
+    if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
+    if ([...document.querySelectorAll("main input:not([type=checkbox]):not([type=radio]), main textarea")].some((x) => x.value !== x.defaultValue)) return; // half-typed score or name
+    busy = true; last = Date.now();
+    try { await load(); } catch { /* try again next time */ } finally { busy = false; }
+  };
+  setInterval(tick, 10000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(true); });
+}
+const LIVE_STATUSES = ["signups_open", "signups_closed", "team_review", "live"];
+
+let toastTimer;
+function toast(text) {
+  let el = document.querySelector(".toast");
+  if (!el) { el = document.createElement("div"); el.className = "toast"; el.setAttribute("role", "status"); document.body.appendChild(el); }
+  el.textContent = text;
+  el.classList.remove("hidden");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.add("hidden"), 2200);
+}
+
+/**
+ * The Discord server check: what to show someone who can't use the site yet (signed out, not in the RSC Discord,
+ * or signed in before the check was turned on). Returns "" when they're allowed in.
+ */
+function gatePage(me) {
+  const g = me?.gate;
+  if (!g || g === "ok") return "";
+  const join = esc(me.joinUrl || "https://discord.gg/rsc");
+  const demo = `<a class="btn" href="/demo">Try the demo</a>`;
+  if (g === "maintenance") return `<div class="box gate"><h2>Down for maintenance</h2>
+    <p>${esc(me.message || "The events site is down for maintenance. Please check back soon.")}</p>
+    <p class="note">Staff can still sign in.</p>
+    <div class="row">${me.loggedIn ? "" : `<a class="btn" href="/auth/login">Staff sign in</a>`}${demo}</div></div>`;
+  if (g === "guest") return `<div class="box gate"><h2>Join the RSC Discord</h2>
+    <p>You're signed in as <b>${esc(me.username ?? "")}</b>, but you're not in the RSC Discord server. The events site is for RSC members.</p>
+    <p class="big">Join the RSC Discord to use the events site: <a href="${join}" target="_blank" rel="noopener">${join.replace(/^https?:\/\//, "")}</a></p>
+    <div class="row"><a class="btn primary" href="${join}" target="_blank" rel="noopener">Join the RSC Discord</a><a class="btn" href="/auth/login">I've joined, sign in again</a>${demo}</div></div>`;
+  const again = g === "recheck";
+  return `<div class="box gate"><h2>${again ? "Please sign in again" : "Welcome to RSC Events"}</h2>
+    <p>${again ? "The site now checks that you're in the RSC Discord. Sign in again to continue." : "Sign in with Discord to sign up for tournaments, report scores and see stats. You need to be in the RSC Discord server."}</p>
+    <div class="row"><a class="btn primary" href="/auth/login">Sign in with Discord</a>${demo}</div>
+    <p class="note">Not in the server yet? Join the RSC Discord: <a href="${join}" target="_blank" rel="noopener">${join.replace(/^https?:\/\//, "")}</a></p></div>`;
+}
+
+/** Show a message in a .banner element. kind: ok | warn | bad | info */
+function banner(el, text, kind = "bad") {
+  if (!el) return;
+  el.className = `banner ${kind}`;
+  el.textContent = text || "";
+}
+
+// ---- theme: Auto → Light → Dark (same behaviour as Lineups) ----
+const THEME_KEY = "rscev_theme";
+function applyTheme() {
+  let t = "auto";
+  try { t = localStorage.getItem(THEME_KEY) || "auto"; } catch { /* storage blocked */ }
+  const dark = t === "dark" || (t === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+  document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+  const b = $("themeBtn");
+  if (b) b.textContent = `Theme: ${t[0].toUpperCase()}${t.slice(1)}`;
+}
+function cycleTheme() {
+  let t = "auto";
+  try { t = localStorage.getItem(THEME_KEY) || "auto"; } catch { /* */ }
+  const next = { auto: "light", light: "dark", dark: "auto" }[t];
+  try { localStorage.setItem(THEME_KEY, next); } catch { /* */ }
+  applyTheme();
+}
+matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", applyTheme);
+
+/** Header right side. page: "home" | "admin" | "stats" */
+function renderHeader(me, page) {
+  const meta = $("meta");
+  const parts = [];
+  parts.push(page === "stats" ? `<a class="hbtn" href="/">Tournament</a>` : `<a class="hbtn" href="/stats">Stats</a>`);
+  if (me?.loggedIn) {
+    if (page === "admin") parts.push(`<a class="hbtn" href="/">Public view</a>`);
+    else if (me.isAdmin) parts.push(`<a class="hbtn" href="/admin">Admin</a>`);
+  }
+  parts.push(`<span class="acct">`);
+  if (me?.loggedIn && me.online) parts.push(`<span class="online" title="${esc(me.online.names ? "Online now: " + me.online.names.join(", ") : "Signed in and active in the last 5 minutes")}"><i></i>${me.online.count} online</span>`);
+  if (me?.loggedIn) parts.push(`<span class="who"><span class="who-label">Signed in as </span><b>${esc(me.username ?? "")}</b></span>`);
+  parts.push(`<button id="themeBtn" title="Theme">Theme: Auto</button>`);
+  parts.push(me?.loggedIn ? `<button id="logoutBtn">Sign out</button>` : `<a class="hbtn primary" href="/auth/login">Sign in with Discord</a>`);
+  parts.push(`</span>`);
+  meta.innerHTML = parts.join("");
+  // Staff keep working while the site is in maintenance mode: remind them everyone else is locked out.
+  let mb = document.getElementById("maintBanner");
+  if (me?.maintenance && me.isAdmin) {
+    if (!mb) { mb = document.createElement("div"); mb.id = "maintBanner"; mb.className = "banner warn"; mb.style.margin = "0"; mb.style.borderRadius = "0"; meta.closest("header")?.after(mb); }
+    mb.textContent = "Maintenance mode is on: only staff can use the site right now." + (me.role === "head" ? " Turn it off on the Season tab." : "");
+  } else mb?.remove();
+  $("themeBtn").onclick = cycleTheme;
+  if ($("logoutBtn")) $("logoutBtn").onclick = async () => { await fetch("/auth/logout", { method: "POST" }); location.href = "/"; };
+  applyTheme();
+}
+
+/** "Bo5" for best-of series, "3 games" for fixed group series, "1 game" for tiebreakers. */
+const seriesLen = (s) => (s.fixed ? (s.bestOf === 1 ? "1 game" : `${s.bestOf} games`) : `Bo${s.bestOf}`);
+
+// ---- game modes / team sizes (mirrors src/tournament.ts) ----
+const MODE_LABEL = { standard: "Standard", hoops: "Hoops", rumble: "Rumble", dropshot: "Dropshot", snowday: "Snowday" };
+const MODE_SIZES = { standard: [1, 2, 3], hoops: [2], rumble: [3], dropshot: [3], snowday: [3] };
+const SIZE_SIGNUPS = { 1: ["solo"], 2: ["solo", "mixed"], 3: ["solo", "team", "mixed"] };
+const DIV_LABEL = { lower: "Lower", mid: "Mid", upper: "Upper" };
+const signupLabel = (type, n) => n === 1 ? "Individual" : { solo: `Solo · auto-balanced teams of ${n}`, team: `Full teams of ${n}`, mixed: `Full teams of ${n} or solo (solos auto-balanced)` }[type];
+const modeText = (c) => `${MODE_LABEL[c.gameMode] ?? "Standard"} ${c.teamSize}v${c.teamSize}`;
+const SPLIT_LABEL = { none: "No split (one bracket)", division: "By division (Upper / Mid / Lower)", tier: "By tier" };
+const MIN_BRACKET_TEAMS = 4;
+const FORMAT_LABEL = { single: "Single elimination", double: "Double elimination", groups: "Groups → playoffs", swiss: "Swiss → playoffs" };
+/** Keys a split works in, high → low (mirrors src/split.ts). */
+const splitKeys = (split, order) => (split === "division" ? ["upper", "mid", "lower"] : split === "tier" ? [...order] : ["all"]);
+const keyLabel = (split, k) => (split === "division" ? DIV_LABEL[k] ?? k : k === "all" ? "Main" : k);
+/** Remembered bracket tab, per page. */
+function bracketTab(store, brackets, fallback) {
+  let v = null;
+  try { v = localStorage.getItem(store); } catch { /* */ }
+  return brackets.some((b) => String(b.id) === v) || (v === "all" && brackets.length > 1) ? v : fallback;
+}
+function setBracketTab(store, v) { try { localStorage.setItem(store, String(v)); } catch { /* */ } }
+const tabsBar = (brackets, cur, withAll) => `<nav class="btabs" role="tablist">${withAll ? `<button data-btab="all" class="${cur === "all" ? "on" : ""}">All</button>` : ""}${brackets.map((b) => `<button data-btab="${b.id}" class="${String(b.id) === String(cur) ? "on" : ""}">${esc(b.name)}</button>`).join("")}</nav>`;
+
+/** 1v1 divisions from tier order (high → low): top 3 Upper, bottom 3 Lower, rest Mid. */
+function divisions(order) {
+  const out = { upper: [], mid: [], lower: [] };
+  order.forEach((t, i) => out[i < 3 ? "upper" : i >= order.length - 3 ? "lower" : "mid"].push(t));
+  return out;
+}

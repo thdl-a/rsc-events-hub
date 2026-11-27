@@ -1,0 +1,91 @@
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import crypto from "node:crypto";
+const [ROOT, STATE, OUT] = process.argv.slice(2); process.chdir(ROOT);
+const B = "http://localhost:8788";
+const sql = (q) => JSON.parse(execFileSync("npx", ["wrangler", "d1", "execute", "events", "--local", "--persist-to", STATE, "--json", "--command", q], { stdio: ["ignore", "pipe", "ignore"] }).toString())[0].results;
+const secret = fs.readFileSync(".dev.vars", "utf8").match(/^SESSION_SECRET=(.+)$/m)[1].trim();
+const mint = (id) => { const v = Buffer.from(JSON.stringify({ discordId: id, username: "t", exp: Math.floor(Date.now() / 1000) + 1800 })).toString("base64url"); return `session=${v}.${crypto.createHmac("sha256", secret).update(v).digest("base64url")}`; };
+const call = async (who, method, p, body) => { const r = await fetch(B + p, { method, headers: { Cookie: who, Origin: B, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, ...(await r.json().catch(() => ({}))) }; };
+let fails = 0; const ok = (c, m, x = "") => { console.log(`${c ? "PASS" : "FAIL"} ${m}${c ? "" : " " + JSON.stringify(x).slice(0, 500)}`); if (!c) fails++; };
+const D = (() => { const H = (m) => Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hourCycle: "h23", hour: "2-digit" }).format(new Date(m)));
+  const fwd = (m) => { while (H(m) < 12) m += 1800e3; return m; }; const slot = Math.floor(Date.now() / 1800e3) * 1800e3;
+  let open = slot; while (H(open) < 12) open -= 1800e3; const close = fwd(slot + 3600e3), start = fwd(close + 3600e3);
+  const I = (m) => new Date(m).toISOString(); return { startTime: I(start), signupClose: I(close), withdrawDeadline: I(close), checkinOpen: I(open), checkinClose: I(close) }; })();
+
+const { s: sheetId } = sql("SELECT contracts_sheet_id s FROM settings")[0];
+const csv = await (await fetch(`https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:csv&sheet=Contracts`)).text();
+const rows = csv.split("\n").slice(1).map((l) => l.split('","').map((x) => x.replace(/"/g, ""))).filter((r) => /^RSC\d+$/.test(r[0]) && Number(r[5]) > 0 && r[9]);
+const want = { Veteran: 12 };
+let n = 0; const people = [];
+for (const [tier, k] of Object.entries(want)) for (const r of rows.filter((x) => x[9] === tier).slice(0, k)) people.push({ d: String(993000000000000001n + BigInt(n++)), rsc: r[0], tier, mmr: Number(r[5]) });
+sql(people.map((p) => `INSERT INTO links (discord_id, rsc_id) VALUES ('${p.d}','${p.rsc}')`).join(";"));
+people.forEach((p) => (p.c = mint(p.d)));
+const T = (tier) => people.filter((p) => p.tier === tier);
+const A = mint("998000000000000001");
+const put = (config) => call(A, "PUT", "/api/admin/tournament", { config });
+const status = (s, extra = {}) => call(A, "POST", "/api/admin/tournament/status", { status: s, ...extra });
+const view = (who = A) => call(who, "GET", "/api/tournament");
+const reset = () => sql("DELETE FROM reports; DELETE FROM series; DELETE FROM team_members; DELETE FROM teams; DELETE FROM signups; DELETE FROM brackets; DELETE FROM team_leaves; DELETE FROM tournament");
+
+
+// Players who have never signed in (not linked): Veteran rows not used above.
+const used = new Set(people.map((p) => p.rsc));
+const ghosts = rows.filter((r) => r[9] === "Veteran" && !used.has(r[0])).slice(0, 8).map((r) => r[0]);
+const V = T("Veteran");
+const [cap, cap2, cap3, solo, mate, extra] = V;
+const search = (who, q) => call(who.c, "GET", `/api/players/search?q=${encodeURIComponent(q)}`);
+const me = async (who) => (await view(who.c)).me;
+const teamOf = (v, rsc) => v.teams.find((t) => t.members.some((m) => m.rscId === rsc));
+
+
+import puppeteer from "puppeteer-core";
+await call(A, "POST", "/api/admin/tournament", { name: "Direct" });
+await put({ ...D, teamSize: 3, signupType: "mixed" });
+await status("signups_open");
+const br = await puppeteer.launch({ executablePath: process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", headless: true });
+const errs = [];
+const page = async (who, url, w, tab) => {
+  const pg = await br.newPage(); await pg.setViewport({ width: w, height: 900 });
+  pg.on("pageerror", (e) => errs.push(e.message));
+  if (tab) await pg.evaluateOnNewDocument((t) => localStorage.setItem("rscev_admintab", t), tab);
+  await pg.setCookie({ name: "session", value: who.split("=")[1], domain: "localhost", path: "/" });
+  await pg.goto(B + url, { waitUntil: "networkidle0" }); return pg;
+};
+// Captain: open the full-team form and search a ghost by RSC ID
+let pg = await page(cap.c, "/", 420);
+await pg.evaluate(() => document.querySelector("details")?.setAttribute("open", ""));
+await pg.type("#matePick input", ghosts[0]); await new Promise((r) => setTimeout(r, 900));
+let txt = await pg.evaluate(() => document.body.innerText);
+ok(/added straight away/.test(txt) && /Veteran/.test(txt), "captain form: direct wording, picker shows tier");
+await pg.click("#matePick .results button"); await pg.type("#matePick input", ghosts[1]); await new Promise((r) => setTimeout(r, 900));
+await pg.click("#matePick .results button");
+await pg.click("#createTeam"); await new Promise((r) => setTimeout(r, 1200));
+await pg.screenshot({ path: `${OUT}/x1-captain.png`, fullPage: true });
+txt = await pg.evaluate(() => document.body.innerText);
+ok(/You're on/.test(txt) && /Add a teammate/.test(txt) === false, "team created from the page (team full, no add box)");
+await pg.close();
+await call(cap3.c, "POST", "/api/tournament/team", { name: "Third", members: [mate.rsc, ghosts[3]] });
+pg = await page(mate.c, "/", 420);
+txt = await pg.evaluate(() => document.body.innerText);
+await pg.screenshot({ path: `${OUT}/x2-added-player.png`, fullPage: true });
+ok(/added you to this team/.test(txt) && /Leave team/.test(txt) && !/Withdraw team/.test(txt), "added player sees who added them + Leave team");
+await pg.close();
+pg = await page(A, "/admin", 1300, "setup");
+txt = await pg.evaluate(() => document.body.innerText);
+await pg.screenshot({ path: `${OUT}/x3-setup.png`, fullPage: false });
+ok(/how teammates join/.test(txt) && /Captain adds teammates directly/.test(txt), "setup shows the join setting");
+await pg.close();
+await status("signups_closed");
+pg = await page(A, "/admin", 1300, "run");
+txt = await pg.evaluate(() => document.body.innerText);
+await pg.screenshot({ path: `${OUT}/x4-admin-teams.png`, fullPage: true });
+ok(/added by/.test(txt) && /Hasn't signed in yet/.test(txt), "admin teams table: added by + not-signed-in note");
+await pg.close();
+pg = await page(cap.c, "/", 420);
+txt = await pg.evaluate(() => document.body.innerText);
+ok(!/Check in/.test(txt) && /no check-in/.test(txt) && /Withdraw team/.test(txt) && /before the bracket starts/.test(txt), "captain: no check-in, withdraw team any time before the bracket starts", txt.slice(0, 600));
+await pg.close();
+ok(!errs.length, "no JS errors", errs);
+await br.close(); reset();
+console.log(fails ? `\n${fails} FAILED` : "\nALL PASSED");

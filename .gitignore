@@ -1,0 +1,10 @@
+.dev.vars
+.wrangler/
+node_modules/
+SPEC.md
+PROGRESS.md
+wrangler.local.toml
+.DS_Store
+.claude/
+.test-state/
+backups/

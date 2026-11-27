@@ -1,0 +1,370 @@
+import { json, readBody } from "./http";
+import type { Session } from "./session";
+import { clearSheetCache, loadContracts, loadMms, SheetNotConfigured } from "./sheets";
+import { handleHistoryAdmin } from "./history";
+import { handleReviewAdmin } from "./review";
+import { handleRemoveTeam, handleSeriesAdmin } from "./series";
+import { handleTournamentAdmin } from "./tournament";
+import { handleSubAdmin, subTeamId } from "./subs";
+import { handleTestAdmin } from "./testmode";
+
+export type Role = "head" | "member";
+export const ROLE_LABEL: Record<Role, string> = { head: "Admin / Committee Head", member: "Events Committee Member" };
+
+/** The staff role of a Discord account, or null for everyone else. */
+export async function getRole(db: D1Database, discordId: string): Promise<Role | null> {
+  // Paused staff (signed in while not in the RSC Discord) have no staff access until a Head restores them.
+  const r = await db.prepare("SELECT role FROM admins WHERE discord_id = ? AND paused_at IS NULL").bind(discordId).first<{ role: Role }>();
+  return r ? r.role : null;
+}
+
+/** Any staff (head or member). */
+export async function isAdmin(db: D1Database, discordId: string): Promise<boolean> {
+  return (await getRole(db, discordId)) !== null;
+}
+
+// What an Events Committee Member may call. Everything else is for heads only, so a new endpoint is safe by default.
+// Rules marked "checked below" have extra conditions in handleAdmin.
+const MEMBER_OK: [string, RegExp][] = [
+  ["GET", /^\/api\/admin\/settings$/], ["POST", /^\/api\/admin\/refresh$/], ["GET", /^\/api\/admin\/admins$/], ["GET", /^\/api\/admin\/history$/],
+  ["POST", /^\/api\/admin\/tournament$/], ["PUT", /^\/api\/admin\/tournament$/], ["POST", /^\/api\/admin\/tournament\/status$/],
+  ["DELETE", /^\/api\/admin\/tournament$/], // only a finished tournament (checked below)
+  ["DELETE", /^\/api\/admin\/tournament\/signups\/[A-Za-z0-9]+$/], ["POST", /^\/api\/admin\/teams\/\d+\/name$/],
+  ["POST", /^\/api\/admin\/tournament\/(signups|teams)$/], ["DELETE", /^\/api\/admin\/tournament\/teams\/\d+$/],
+  ["POST", /^\/api\/admin\/teams\/\d+\/remove$/], // not their own team (checked below)
+  ["POST", /^\/api\/admin\/review\/[a-z/0-9]+$/], ["DELETE", /^\/api\/admin\/review\/teams\/\d+$/],
+  ["POST", /^\/api\/admin\/series\/\d+$/], // not their own series (checked below)
+  ["POST", /^\/api\/admin\/test\/(players|play)$/], // test events only (checked in the handler)
+  ["POST", /^\/api\/admin\/teams\/\d+\/sub$/], // not on their own team (checked below)
+  ["PUT", /^\/api\/admin\/events\/\d+$/], // official flag only (checked below)
+  ["GET", /^\/api\/admin\/events\/\d+\/export$/],
+];
+const memberMay = (method: string, path: string) => MEMBER_OK.some(([m, re]) => m === method && re.test(path));
+
+/** One line for the audit log. */
+async function describe(db: D1Database, method: string, path: string, b: Record<string, unknown> | null): Promise<{ action: string; detail: string | null }> {
+  const x = b ?? {};
+  const names = async (sid: string) => {
+    const r = await db.prepare("SELECT ta.name AS a, tb.name AS b FROM series s LEFT JOIN teams ta ON ta.id = s.team_a LEFT JOIN teams tb ON tb.id = s.team_b WHERE s.id = ?").bind(Number(sid)).first<{ a: string | null; b: string | null }>();
+    return r ? `${r.a ?? "?"} vs ${r.b ?? "?"}` : `series ${sid}`;
+  };
+  if (path === "/api/admin/test/players") return { action: "Added test players", detail: `${x.count}${x.teams ? " (as teams)" : ""}` };
+  if (path === "/api/admin/test/play") return { action: "Auto-played results", detail: x.all ? "whole bracket" : "one round" };
+  let m: RegExpMatchArray | null;
+  if ((m = path.match(/^\/api\/admin\/series\/(\d+)$/))) {
+    const who = await names(m[1]);
+    return { action: x.clear ? "Cleared a result" : x.forfeit ? "Entered a forfeit" : "Entered a result", detail: x.clear ? who : x.forfeit ? `${who}: forfeit by ${x.forfeit === "a" ? "first" : "second"} team` : `${who}: ${x.scoreA}-${x.scoreB}` };
+  }
+  if (path === "/api/admin/tournament/status") return { action: "Changed tournament status", detail: String(x.status ?? "") };
+  if (path === "/api/admin/tournament" && method === "POST") return { action: "Created a tournament", detail: String(x.name ?? "") };
+  if (path === "/api/admin/tournament" && method === "PUT") return { action: "Saved tournament settings", detail: x.name ? String(x.name) : null };
+  if (path === "/api/admin/tournament" && method === "DELETE") return { action: "Cleared the tournament", detail: null };
+  if (path.startsWith("/api/admin/tournament/signups/")) return { action: "Removed a signup", detail: path.split("/").pop() ?? null };
+  if (path === "/api/admin/tournament/signups") return { action: "Added a player (staff)", detail: String(x.rscId ?? "") };
+  if (path === "/api/admin/tournament/teams") return { action: "Added a team (staff)", detail: `${x.name || "(random name)"}: ${Array.isArray(x.members) ? x.members.join(", ") : ""}` };
+  if ((m = path.match(/^\/api\/admin\/tournament\/teams\/(\d+)$/))) return { action: "Removed a team before review", detail: m[1] };
+  if ((m = path.match(/^\/api\/admin\/teams\/(\d+)\/remove$/))) {
+    const tm = await db.prepare("SELECT name FROM teams WHERE id = ?").bind(Number(m[1])).first<{ name: string }>();
+    return { action: "Removed a team from the bracket (forfeits)", detail: tm?.name ?? m[1] };
+  }
+  if (/^\/api\/admin\/teams\/\d+\/name$/.test(path)) return { action: "Renamed a team", detail: String(x.name || "(random)") };
+  if (/^\/api\/admin\/teams\/\d+\/sub$/.test(path)) {
+    const tm = await db.prepare("SELECT name FROM teams WHERE id = ?").bind(subTeamId(path)).first<{ name: string }>();
+    const nm = async (id: unknown) => (await db.prepare("SELECT snap_name AS n FROM team_members WHERE rsc_id = ? UNION ALL SELECT out_name FROM team_subs WHERE out_rsc = ? LIMIT 1").bind(String(id), String(id)).first<{ n: string | null }>())?.n ?? String(id);
+    return { action: "Substituted a player", detail: `${tm?.name ?? "team"}: ${await nm(x.outRsc)} → ${await nm(String(x.inRsc ?? "").toUpperCase())}` };
+  }
+  if (path.startsWith("/api/admin/review/")) return { action: "Team review change", detail: path.replace("/api/admin/review/", "") };
+  if (path === "/api/admin/admins" && method === "POST") return { action: "Added or changed staff", detail: `${x.discordId} as ${x.role === "member" ? ROLE_LABEL.member : ROLE_LABEL.head}` };
+  if ((m = path.match(/^\/api\/admin\/admins\/(\d+)\/restore$/))) return { action: "Restored paused staff access", detail: m[1] };
+  if ((m = path.match(/^\/api\/admin\/admins\/(\d+)$/))) return { action: "Removed staff", detail: m[1] };
+  if (path === "/api/admin/settings") return { action: x.maintenance !== undefined ? ((x.maintenance as { on?: boolean }).on ? "Turned maintenance mode on" : "Turned maintenance mode off") : x.guildId !== undefined ? (String(x.guildId).trim() ? "Saved a Discord server ID (waits for sign-in to confirm)" : "Turned off the Discord server check") : x.sheetId !== undefined ? "Changed the Contracts sheet" : "Changed the tier order", detail: null };
+  if (path === "/api/admin/points") return { action: "Changed leaderboard points", detail: null };
+  if (path.startsWith("/api/admin/seasons")) return { action: "Changed seasons", detail: method };
+  if ((m = path.match(/^\/api\/admin\/events\/(\d+)$/))) {
+    const ev = await db.prepare("SELECT name FROM events WHERE id = ?").bind(Number(m[1])).first<{ name: string }>();
+    return { action: method === "DELETE" ? "Deleted an archived event" : x.official !== undefined ? (x.official ? "Made an event official" : "Made an event unofficial") : "Edited an archived event", detail: ev?.name ?? m[1] };
+  }
+  if (path.startsWith("/api/admin/overrides")) return { action: "Changed an MMR override", detail: String(x.rscId ?? path.split("/").pop() ?? "") };
+  if (path.startsWith("/api/admin/links")) return { action: method === "POST" ? "Linked an account" : "Unlinked an account", detail: String(x.rscId ?? path.split("/").pop() ?? "") };
+  return { action: `${method} ${path}`, detail: null };
+}
+
+/** Accepts a bare sheet ID or a full Google Sheets URL. */
+function parseSheetId(input: string): string | null {
+  const s = input.trim();
+  const m = s.match(/\/spreadsheets\/d\/([A-Za-z0-9_-]+)/);
+  const id = m ? m[1] : s;
+  return /^[A-Za-z0-9_-]{20,}$/.test(id) ? id : null;
+}
+
+async function getSettings(db: D1Database) {
+  const s = await db.prepare("SELECT contracts_sheet_id, tier_order, discord_guild_id, discord_guild_pending, discord_guild_pending_by FROM settings WHERE id = 1")
+    .first<{ contracts_sheet_id: string | null; tier_order: string; discord_guild_id: string | null; discord_guild_pending: string | null; discord_guild_pending_by: string | null }>();
+  let tierOrder: string[] = [];
+  try { tierOrder = JSON.parse(s?.tier_order ?? "[]"); } catch { /* keep empty */ }
+  const m = await db.prepare("SELECT maintenance_on AS on_, maintenance_message AS msg FROM settings WHERE id = 1").first<{ on_: number; msg: string | null }>();
+  return { sheetId: s?.contracts_sheet_id ?? "", tierOrder, maintenance: { on: !!m?.on_, message: m?.msg ?? "" }, guild: { active: s?.discord_guild_id ?? null, pending: s?.discord_guild_pending ?? null, pendingBy: s?.discord_guild_pending_by ?? null } };
+}
+
+/** Fetches both tabs and reports what was found, so admins can verify a new sheet ID. */
+async function sheetStatus(db: D1Database) {
+  try {
+    const [mms, contracts] = await Promise.all([loadMms(db), loadContracts(db)]);
+    const tiers = [...new Set(contracts.map((c) => c.tier).filter(Boolean))];
+    const contractIds = new Set(contracts.map((c) => c.rscId));
+    return {
+      ok: true,
+      mmsPlayers: mms.length,
+      contractsPlayers: contracts.length,
+      mmsMissingFromContracts: mms.filter((p) => !contractIds.has(p.rscId)).length,
+      tiersFound: tiers,
+    };
+  } catch (e) {
+    if (e instanceof SheetNotConfigured) return { ok: false, error: "Sheet ID not set." };
+    return { ok: false, error: "Couldn't read the sheet. Check the ID and that it's shared as 'anyone with the link can view', and that it has MMS and Contracts tabs." };
+  }
+}
+
+export async function handleAdmin(req: Request, db: D1Database, session: Session | null, path: string): Promise<Response> {
+  if (!session) return json({ error: "Not signed in" }, 401);
+  const role = await getRole(db, session.discordId);
+  if (!role) return json({ error: "Staff only" }, 403);
+
+  // Read the body once so it can be checked and logged, then hand the handlers a fresh copy.
+  let body: Record<string, unknown> | null = null;
+  if (req.method !== "GET" && req.method !== "HEAD") {
+    const raw = await req.text();
+    try { body = raw ? JSON.parse(raw) : null; } catch { body = null; }
+    req = new Request(req.url, { method: req.method, headers: req.headers, body: raw || undefined });
+  }
+
+  if (role === "member") {
+    if (!memberMay(req.method, path)) return json({ error: "Only an Admin / Committee Head can do that." }, 403);
+    if (req.method === "DELETE" && path === "/api/admin/tournament") {
+      const t = await db.prepare("SELECT status, json_extract(config, '$.test') AS test FROM tournament WHERE id = 1").first<{ status: string; test: number | null }>();
+      if (t && t.status !== "complete" && !t.test) return json({ error: "Committee members can clear a finished tournament but not delete one. Ask a Committee Head." }, 403);
+    }
+    if (req.method === "POST" && path === "/api/admin/tournament/status") {
+      const t = await db.prepare("SELECT status, json_extract(config, '$.test') AS test FROM tournament WHERE id = 1").first<{ status: string; test: number | null }>();
+      if (t?.status === "complete" && !t.test) return json({ error: "Reopening a finished tournament deletes its results and history. Ask a Committee Head." }, 403);
+    }
+    if (req.method === "PUT" && path.startsWith("/api/admin/events/") && Object.keys(body ?? {}).some((k) => k !== "official"))
+      return json({ error: "Only an Admin / Committee Head can edit archived events." }, 403);
+    const sm = path.match(/^\/api\/admin\/series\/(\d+)$/);
+    if (sm) {
+      // No scoring your own match: a member who is playing in a series can't enter or change its result.
+      const mine = await db.prepare("SELECT 1 FROM series s JOIN team_members tm ON tm.team_id IN (s.team_a, s.team_b) JOIN links l ON l.rsc_id = tm.rsc_id WHERE s.id = ? AND l.discord_id = ?").bind(Number(sm[1]), session.discordId).first();
+      if (mine) return json({ error: "You're playing in this series, so you can't enter its result. Ask another committee member or a Committee Head." }, 403);
+    }
+    if (/^\/api\/admin\/teams\/\d+\/remove$/.test(path)) {
+      const mine = await db.prepare("SELECT 1 FROM team_members tm JOIN links l ON l.rsc_id = tm.rsc_id WHERE tm.team_id = ? AND tm.accepted = 1 AND l.discord_id = ?").bind(Number(path.split("/")[4]), session.discordId).first();
+      if (mine) return json({ error: "You're on this team, so you can't remove it. Ask another committee member or a Committee Head." }, 403);
+    }
+    // Same rule for team review and late changes: a member who is playing can't move, add or remove themselves,
+    // or change their own team's roster. Whole-event rebalancing stays allowed (it isn't aimed at one team).
+    const rosterIds: unknown[] = [], rosterTeams: number[] = [];
+    if (req.method === "POST" && path === "/api/admin/review/swap") rosterIds.push(body?.a, body?.b);
+    else if (req.method === "POST" && path === "/api/admin/review/bench") rosterIds.push(body?.rscId);
+    else if (req.method === "POST" && path === "/api/admin/review/place") { rosterIds.push(body?.rscId); rosterTeams.push(Number(body?.teamId)); }
+    else if (req.method === "POST" && path === "/api/admin/tournament/signups") rosterIds.push(body?.rscId);
+    else if (req.method === "POST" && path === "/api/admin/tournament/teams") rosterIds.push(...(Array.isArray(body?.members) ? body.members : []));
+    else if (req.method === "DELETE" && /^\/api\/admin\/(review|tournament)\/teams\/\d+$/.test(path)) rosterTeams.push(Number(path.split("/").pop()));
+    if (rosterIds.length || rosterTeams.length) {
+      const myRsc = (await db.prepare("SELECT rsc_id FROM links WHERE discord_id = ?").bind(session.discordId).first<{ rsc_id: string }>())?.rsc_id;
+      if (myRsc) {
+        const teamOfId = async (id: string) => (await db.prepare("SELECT team_id FROM team_members WHERE rsc_id = ? AND accepted = 1").bind(id).first<{ team_id: number }>())?.team_id ?? null;
+        const ids = rosterIds.map((x) => String(x ?? "").trim().toUpperCase()).filter(Boolean);
+        const myTeam = await teamOfId(myRsc);
+        const touched = myTeam === null ? [] : [...rosterTeams, ...(await Promise.all(ids.map(teamOfId)))];
+        if (ids.includes(myRsc.toUpperCase()) || (myTeam !== null && touched.includes(myTeam)))
+          return json({ error: "You're playing in this event, so you can't change your own team or add, move or remove yourself. Ask another committee member or a Committee Head." }, 403);
+      }
+    }
+    if (/^\/api\/admin\/teams\/\d+\/sub$/.test(path)) {
+      const mine = await db.prepare("SELECT 1 FROM team_members tm JOIN links l ON l.rsc_id = tm.rsc_id WHERE tm.team_id = ? AND tm.accepted = 1 AND l.discord_id = ?").bind(subTeamId(path), session.discordId).first();
+      if (mine) return json({ error: "You're on this team, so you can't change its roster. Ask another committee member or a Committee Head." }, 403);
+      const me = await db.prepare("SELECT rsc_id FROM links WHERE discord_id = ?").bind(session.discordId).first<{ rsc_id: string }>();
+      if (me && String(body?.inRsc ?? "").trim().toUpperCase() === me.rsc_id) return json({ error: "You can't sub yourself onto a team. Ask another committee member or a Committee Head." }, 403);
+    }
+  }
+
+  // Read before routing: clearing a test event removes the tournament row.
+  const isTest = req.method !== "GET" && !!(await db.prepare("SELECT 1 FROM tournament WHERE json_extract(config, '$.test') = 1").first());
+  const res = await route(req, db, session, role, path);
+  if (req.method !== "GET" && res.status < 400) {
+    try {
+      const d = await describe(db, req.method, path, body);
+      await db.prepare("INSERT INTO audit_log (discord_id, name, role, action, detail) VALUES (?, ?, ?, ?, ?)").bind(session.discordId, session.username, role, (isTest ? "[TEST] " : "") + d.action, d.detail).run();
+    } catch { /* never fail the action because logging failed */ }
+  }
+  return res;
+}
+
+async function route(req: Request, db: D1Database, session: Session, role: Role, path: string): Promise<Response> {
+  if (path === "/api/admin/audit" && req.method === "GET") {
+    if (role !== "head") return json({ error: "Only an Admin / Committee Head can do that." }, 403);
+    const before = Number(new URL(req.url).searchParams.get("before")) || Number.MAX_SAFE_INTEGER;
+    const { results } = await db.prepare("SELECT id, at, discord_id AS discordId, name, role, action, detail FROM audit_log WHERE id < ? ORDER BY id DESC LIMIT 100").bind(before).all();
+    return json({ entries: results });
+  }
+
+  if (path === "/api/admin/settings" && req.method === "GET") {
+    return json({ ...(await getSettings(db)), status: await sheetStatus(db) });
+  }
+
+  if (path === "/api/admin/settings" && req.method === "PUT") {
+    const body = await readBody<{ sheetId?: string; tierOrder?: string[]; guildId?: string; maintenance?: { on?: boolean; message?: string } }>(req);
+    if (!body) return json({ error: "Invalid JSON" }, 400);
+    if (body.maintenance !== undefined) {
+      const msg = String(body.maintenance.message ?? "").trim().slice(0, 300);
+      await db.prepare("UPDATE settings SET maintenance_on = ?, maintenance_message = ? WHERE id = 1").bind(body.maintenance.on ? 1 : 0, msg || null).run();
+    }
+    if (body.guildId !== undefined) {
+      // Turning the check off is immediate. A new server ID waits until the Head who saved it signs in and is confirmed
+      // as a member of that server, so a wrong ID can't lock everyone out.
+      const gid = String(body.guildId).trim();
+      if (!gid) await db.prepare("UPDATE settings SET discord_guild_id = NULL, discord_guild_pending = NULL, discord_guild_pending_by = NULL WHERE id = 1").run();
+      else {
+        if (!/^\d{17,20}$/.test(gid)) return json({ error: "A Discord server ID is a long number (17 to 20 digits). Turn on Developer Mode in Discord, then right-click the server icon → Copy Server ID." }, 400);
+        const cur = await db.prepare("SELECT discord_guild_id AS a FROM settings WHERE id = 1").first<{ a: string | null }>();
+        if (cur?.a === gid) await db.prepare("UPDATE settings SET discord_guild_pending = NULL, discord_guild_pending_by = NULL WHERE id = 1").run();
+        else await db.prepare("UPDATE settings SET discord_guild_pending = ?, discord_guild_pending_by = ? WHERE id = 1").bind(gid, session.discordId).run();
+      }
+    }
+    if (body.sheetId !== undefined) {
+      const id = parseSheetId(body.sheetId);
+      if (!id) return json({ error: "That doesn't look like a Google Sheet ID or URL." }, 400);
+      await db.prepare("UPDATE settings SET contracts_sheet_id = ? WHERE id = 1").bind(id).run();
+    }
+    if (body.tierOrder !== undefined) {
+      if (!Array.isArray(body.tierOrder)) return json({ error: "tierOrder must be a list" }, 400);
+      const tiers = body.tierOrder.map((t) => String(t).trim()).filter(Boolean);
+      if (new Set(tiers.map((t) => t.toLowerCase())).size !== tiers.length) return json({ error: "Duplicate tier names." }, 400);
+      await db.prepare("UPDATE settings SET tier_order = ? WHERE id = 1").bind(JSON.stringify(tiers)).run();
+    }
+    clearSheetCache();
+    return json({ ...(await getSettings(db)), status: await sheetStatus(db) });
+  }
+
+  const tAdmin = await handleTournamentAdmin(req, db, path);
+  if (tAdmin) return tAdmin;
+  const rAdmin = await handleReviewAdmin(req, db, path);
+  if (rAdmin) return rAdmin;
+  const hAdmin = await handleHistoryAdmin(req, db, path);
+  if (hAdmin) return hAdmin;
+  const subAdmin = await handleSubAdmin(req, db, path);
+  if (subAdmin) return subAdmin;
+  const testAdmin = await handleTestAdmin(req, db, path);
+  if (testAdmin) return testAdmin;
+  const rmTeam = await handleRemoveTeam(req, db, path);
+  if (rmTeam) return rmTeam;
+  const sAdmin = await handleSeriesAdmin(req, db, session.discordId, path);
+  if (sAdmin) return sAdmin;
+
+  // --- MMR overrides (for players with no Contracts row) ---
+  if (path === "/api/admin/overrides" && req.method === "GET") {
+    const { results } = await db.prepare("SELECT rsc_id AS rscId, mmr, tier FROM mmr_overrides ORDER BY rowid").all<{ rscId: string; mmr: number; tier: string | null }>();
+    let names = new Map<string, string>();
+    try { names = new Map((await loadMms(db)).map((p) => [p.rscId, p.name])); } catch { /* sheet unavailable */ }
+    return json({ overrides: results.map((r) => ({ ...r, name: names.get(r.rscId) ?? null })) });
+  }
+
+  if (path === "/api/admin/overrides" && req.method === "PUT") {
+    const body = await readBody<{ rscId?: string; mmr?: number; tier?: string | null }>(req);
+    const rscId = String(body?.rscId ?? "").trim();
+    const mmr = Number(body?.mmr);
+    if (!rscId) return json({ error: "RSC ID is required." }, 400);
+    if (!Number.isInteger(mmr) || mmr < 0 || mmr > 20000) return json({ error: "MMR must be a whole number." }, 400);
+    let tier: string | null = String(body?.tier ?? "").trim() || null;
+    if (tier) {
+      const order = (await getSettings(db)).tierOrder;
+      const hit = order.find((t) => t.toLowerCase() === tier!.toLowerCase());
+      if (!hit) return json({ error: "Tier must be one of the tiers in the tier order." }, 400);
+      tier = hit;
+    }
+    try { if (!(await loadMms(db)).some((p) => p.rscId === rscId)) return json({ error: "That RSC ID isn't in the MMS sheet." }, 404); }
+    catch { return json({ error: "Couldn't read the sheet." }, 503); }
+    await db.prepare("INSERT INTO mmr_overrides (rsc_id, mmr, tier) VALUES (?, ?, ?) ON CONFLICT(rsc_id) DO UPDATE SET mmr = excluded.mmr, tier = excluded.tier").bind(rscId, mmr, tier).run();
+    return json({ ok: true });
+  }
+
+  const delOv = path.match(/^\/api\/admin\/overrides\/([A-Za-z0-9]+)$/);
+  if (delOv && req.method === "DELETE") {
+    await db.prepare("DELETE FROM mmr_overrides WHERE rsc_id = ?").bind(delOv[1]).run();
+    return json({ ok: true });
+  }
+
+  // --- Manual identity links ---
+  if (path === "/api/admin/links" && req.method === "GET") {
+    const { results } = await db.prepare("SELECT discord_id AS discordId, rsc_id AS rscId, linked_by AS linkedBy FROM links ORDER BY linked_at DESC LIMIT 200").all<{ discordId: string; rscId: string; linkedBy: string | null }>();
+    let names = new Map<string, string>();
+    try { names = new Map((await loadMms(db)).map((p) => [p.rscId, p.name])); } catch { /* sheet unavailable */ }
+    return json({ links: results.map((r) => ({ ...r, name: names.get(r.rscId) ?? null, manual: !!r.linkedBy })) });
+  }
+
+  if (path === "/api/admin/links" && req.method === "POST") {
+    const body = await readBody<{ discordId?: string; rscId?: string }>(req);
+    const discordId = String(body?.discordId ?? "").trim();
+    const rscId = String(body?.rscId ?? "").trim();
+    if (!/^\d{15,25}$/.test(discordId)) return json({ error: "Discord ID must be a number." }, 400);
+    try { if (!(await loadMms(db)).some((p) => p.rscId === rscId)) return json({ error: "That RSC ID isn't in the MMS sheet." }, 404); }
+    catch { return json({ error: "Couldn't read the sheet." }, 503); }
+    try {
+      await db.prepare("INSERT INTO links (discord_id, rsc_id, linked_by) VALUES (?, ?, ?)").bind(discordId, rscId, session.discordId).run();
+    } catch { return json({ error: "That Discord account or RSC ID is already linked. Remove the old link first." }, 409); }
+    return json({ ok: true });
+  }
+
+  const delLink = path.match(/^\/api\/admin\/links\/(\d+)$/);
+  if (delLink && req.method === "DELETE") {
+    await db.prepare("DELETE FROM links WHERE discord_id = ?").bind(delLink[1]).run();
+    return json({ ok: true });
+  }
+
+  if (path === "/api/admin/refresh" && req.method === "POST") {
+    clearSheetCache();
+    return json({ status: await sheetStatus(db) });
+  }
+
+  if (path === "/api/admin/admins" && req.method === "GET") {
+    const { results } = await db.prepare("SELECT discord_id AS discordId, label, protected, role, paused_at AS pausedAt, last_seen AS lastSeen FROM admins ORDER BY role = 'member', rowid").all();
+    const g = (await getSettings(db)).guild;
+    return json({ admins: results, guildCheck: !!g.active });
+  }
+
+  // Restore staff access that was paused because the person signed in while not in the RSC Discord (Heads only).
+  const rest = path.match(/^\/api\/admin\/admins\/(\d+)\/restore$/);
+  if (rest && req.method === "POST") {
+    const r = await db.prepare("UPDATE admins SET paused_at = NULL WHERE discord_id = ? AND paused_at IS NOT NULL").bind(rest[1]).run();
+    if (!r.meta.changes) return json({ error: "That staff member isn't paused." }, 400);
+    return json({ ok: true });
+  }
+
+  if (path === "/api/admin/admins" && req.method === "POST") {
+    const body = await readBody<{ discordId?: string; label?: string; role?: string }>(req);
+    const newRole: Role = body?.role === "member" ? "member" : "head";
+    const id = String(body?.discordId ?? "").trim();
+    if (!/^\d{15,25}$/.test(id)) return json({ error: "Discord ID must be a number (enable Developer Mode, right-click user → Copy User ID)." }, 400);
+    const label = String(body?.label ?? "").trim().slice(0, 60) || null;
+    const existing = await db.prepare("SELECT role, protected, paused_at FROM admins WHERE discord_id = ?").bind(id).first<{ role: Role; protected: number; paused_at: string | null }>();
+    if (existing && existing.role === "head" && newRole === "member" && !existing.paused_at) {
+      if (existing.protected) return json({ error: "This admin is protected and can't be changed to a committee member." }, 400);
+      const heads = await db.prepare("SELECT COUNT(*) AS n FROM admins WHERE role = 'head' AND paused_at IS NULL").first<{ n: number }>();
+      if ((heads?.n ?? 0) <= 1) return json({ error: "Can't demote the last Admin / Committee Head." }, 400);
+    }
+    await db.prepare("INSERT INTO admins (discord_id, label, role) VALUES (?, ?, ?) ON CONFLICT(discord_id) DO UPDATE SET label = COALESCE(excluded.label, admins.label), role = excluded.role").bind(id, label, newRole).run();
+    return json({ ok: true });
+  }
+
+  const del = path.match(/^\/api\/admin\/admins\/(\d+)$/);
+  if (del && req.method === "DELETE") {
+    const target = await db.prepare("SELECT protected, role, paused_at FROM admins WHERE discord_id = ?").bind(del[1]).first<{ protected: number; role: Role; paused_at: string | null }>();
+    if (target?.protected) return json({ error: "This admin is protected and can't be removed." }, 400);
+    const count = await db.prepare("SELECT COUNT(*) AS n FROM admins WHERE role = 'head' AND paused_at IS NULL").first<{ n: number }>();
+    if (target?.role === "head" && !target.paused_at && (count?.n ?? 0) <= 1) return json({ error: "Can't remove the last Admin / Committee Head." }, 400);
+    await db.prepare("DELETE FROM admins WHERE discord_id = ?").bind(del[1]).run();
+    return json({ ok: true });
+  }
+
+  return json({ error: "Not found" }, 404);
+}

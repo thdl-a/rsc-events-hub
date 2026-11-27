@@ -1,0 +1,251 @@
+// Player / public page.
+const ERRORS = {
+  auth_state: "Sign-in expired or was tampered with. Please try again.",
+  auth_failed: "Discord sign-in failed. Please try again.",
+  auth_denied: "Sign-in was cancelled.",
+  discord_check: "Couldn't check your RSC Discord membership (Discord didn't answer). Please try again in a moment.",
+};
+const NOTICES = {
+  guild_on: ["ok", "Discord server check is on. Only members of the RSC Discord can use the site now."],
+  guild_not_member: ["bad", "You're not in the Discord server you saved, so the server check was not turned on. Check the server ID on the Season tab."],
+  guild_check_failed: ["warn", "Couldn't reach Discord to confirm the server, so the check is still off. Sign in again to retry."],
+};
+
+/** Teammate picker: search linked players by name, pick up to `max`. */
+/** Full teams: captain adds teammates directly (vs. invites). */
+const DIRECT = (c) => c.teamJoin !== "invite";
+
+function picker(container, max, onChange, direct = true) {
+  const picked = [];
+  container.innerHTML = `<div class="picked"></div><input placeholder="Search player name…" autocomplete="off" aria-label="Search player name"><div class="results"></div>`;
+  const [pickedEl, input, results] = container.children;
+  const draw = () => {
+    pickedEl.innerHTML = picked.map((p, i) => `<span class="chip">${esc(p.name)}<button data-i="${i}" aria-label="Remove ${esc(p.name)}">×</button></span>`).join("");
+    pickedEl.querySelectorAll("[data-i]").forEach((b) => (b.onclick = () => { picked.splice(+b.dataset.i, 1); draw(); }));
+    input.classList.toggle("hidden", picked.length >= max);
+    onChange(picked);
+  };
+  let timer;
+  input.oninput = () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const q = input.value.trim();
+      if (q.length < 2) return (results.innerHTML = "");
+      let players = [];
+      try { players = (await api(`/api/players/search?q=${encodeURIComponent(q)}`)).players; } catch { /* show none */ }
+      players = players.filter((p) => !picked.some((x) => x.rscId === p.rscId));
+      // Tier tells same-name players apart. Players already signed up (solo or on a team) can't be picked.
+      results.innerHTML = players.map((p) => `<button data-r="${esc(p.rscId)}" data-n="${esc(p.name)}" ${p.signedUp ? "disabled" : ""}>${esc(p.name)}${p.tier ? ` <span class="muted">· ${esc(p.tier)}</span>` : ""}${p.signedUp ? ` <span class="muted">· already signed up</span>` : ""}</button>`).join("")
+        || `<div class="none">${direct ? "No players found on Contracts." : "No linked players found. Teammates must sign in here once first."}</div>`;
+      results.querySelectorAll("[data-r]").forEach((b) => (b.onclick = () => { picked.push({ rscId: b.dataset.r, name: b.dataset.n }); input.value = ""; results.innerHTML = ""; draw(); }));
+    }, 250);
+  };
+  draw();
+}
+
+// ---------- left column: you ----------
+
+function identityBox(me) {
+  const err = ERRORS[new URLSearchParams(location.search).get("error")];
+  const nt = NOTICES[new URLSearchParams(location.search).get("notice")];
+  const e = (err ? `<div class="banner bad">${esc(err)}</div>` : "") + (nt ? `<div class="banner ${nt[0]}">${esc(nt[1])}</div>` : "")
+    + (me.staffPaused ? `<div class="banner warn">Your staff access was paused because you weren't in the RSC Discord when you signed in. Ask an Events Committee Head or an RSC Admin to restore it.</div>` : "");
+  if (!me.loggedIn) return `<div class="box"><h2>Welcome</h2>${e}<p>Sign in with Discord to sign up for tournaments and report your scores.</p>
+    <a class="btn primary" href="/auth/login">Sign in with Discord</a></div>`;
+  switch (me.state) {
+    case "linked":
+      return `<div class="box"><div class="row"><h2 style="margin:0">${esc(me.playerName ?? "(name unavailable)")}</h2><span class="pill ok">Linked</span></div>${e}</div>`;
+    case "needs_confirm":
+      return `<div class="box"><h2>Is this you?</h2>
+        <p class="big"><b>${esc(me.playerName)}</b></p>
+        <div class="row"><button class="primary" id="confirmLink">Yes, that's me</button></div>
+        <p class="note">Not you? Contact an admin.</p><div class="banner" id="linkMsg"></div></div>`;
+    case "no_match": return `<div class="box">${e}<div class="banner warn">Your Discord account isn't in RSC records. Contact an admin.</div></div>`;
+    case "conflict": return `<div class="box"><div class="banner bad">That RSC ID is already linked to another Discord account. Contact an admin.</div></div>`;
+    case "unconfigured": return `<div class="box"><div class="banner warn">The site isn't set up yet (player records not configured). Contact an admin.</div></div>`;
+    default: return `<div class="box"><div class="banner bad">Couldn't load player records. Try again shortly.</div></div>`;
+  }
+}
+
+function actionBoxes(t) {
+  const me = t.me, c = t.config;
+  if (!me) return t.status === "signups_open" ? `<div class="box"><p class="muted" style="margin:0">Sign in to sign up.</p></div>` : "";
+  let html = "";
+
+  if (me.series) {
+    const ms = me.series, r = ms.report, need = Math.floor(ms.bestOf / 2) + 1, max = ms.fixed ? ms.bestOf : need;
+    // Grand final: the upper bracket team starts 1-0, and that free game counts in the score.
+    const minUs = ms.adv === "us" ? 1 : 0, minThem = ms.adv === "them" ? 1 : 0;
+    html += `<div class="series-card"><h3>Your series · ${esc(ms.roundName)}</h3><p style="margin:0 0 8px">vs <b>${esc(ms.opponent)}</b> <span class="muted">· ${ms.fixed ? (ms.bestOf === 1 ? "1 game" : `${ms.bestOf} games, play them all`) : `Bo${ms.bestOf}, first to ${need}`}</span></p>`;
+    if (ms.adv) html += `<p class="note" style="margin-top:0">${ms.adv === "us" ? "You start 1-0 (upper bracket advantage)." : `${esc(ms.opponent)} starts 1-0 (upper bracket advantage).`} Count that free game in the score you report.</p>`;
+    if (!r) html += `<div class="scorebox"><span>Us</span><input id="sUs" type="number" min="${minUs}" max="${max}" ${minUs ? 'value="1"' : ""} aria-label="Our wins"><span class="vs">–</span><input id="sThem" type="number" min="${minThem}" max="${max}" ${minThem ? 'value="1"' : ""} aria-label="Their wins"><span>Them</span></div>
+        <div class="row" style="margin-top:8px"><button class="primary" data-act="report" data-series="${ms.seriesId}">Report result</button></div><p class="note">The other team confirms it.</p>`;
+    else if (r.status === "disputed") html += `<div class="banner bad">Disputed (${r.us}-${r.them} for us). An admin will sort it out.</div>`;
+    else if (r.byUs) html += `<div class="banner info">You reported <b>${r.us}-${r.them}</b>. Waiting for ${esc(ms.opponent)} to confirm.</div><button class="link" data-act="retract" data-series="${ms.seriesId}">Retract report</button>`;
+    else html += `<div class="banner warn">${esc(ms.opponent)} reported <b>${r.us}-${r.them}</b> (us–them).</div>
+        <div class="row"><button class="primary" data-act="confirm" data-series="${ms.seriesId}">Confirm</button><button class="danger" data-act="dispute" data-series="${ms.seriesId}">Dispute</button></div>`;
+    html += `</div>`;
+  }
+
+  for (const inv of me.invites ?? [])
+    html += `<div class="box"><h3>📨 Team invite</h3><p style="margin:0 0 8px"><b>${esc(inv.teamName)}</b> <span class="muted">· ${inv.members.map(esc).join(", ")}</span></p>
+      <div class="row"><button class="primary" data-act="accept" data-team="${inv.teamId}">Accept</button><button data-act="decline" data-team="${inv.teamId}">Decline</button></div></div>`;
+
+  let status = "";
+  if (me.status === "waitlist") {
+    status = `<div class="banner warn">You're on the waitlist. Staff may place you on a team.</div>`;
+    if (me.canWithdraw) status += `<div class="row"><button data-act="withdraw">Withdraw</button></div>`;
+  }
+  else if (me.status === "dropped") status = `<div class="banner bad">Staff removed you from this event. Ask them if that's a mistake.</div>`;
+  else if (me.signedUp) {
+    const team = t.teams.find((x) => x.id === me.teamId);
+    const myB = (t.brackets ?? []).find((b) => b.id === me.bracketId);
+    status = `<div class="banner ok">${team && c.teamSize > 1 ? `You're on <b>${esc(team.name)}</b>` : "You're signed up"}. You're all set: there's no check-in.</div>`;
+    if (myB && (t.brackets ?? []).length > 1) status += `<p class="note" style="margin-top:0">Your bracket: <b>${esc(myB.name)}</b></p>`;
+    else if (!myB && me.level) status += `<p class="note" style="margin-top:0">You'll play in <b>${esc(me.level)}</b> (brackets are set at team review).</p>`;
+    const btns = [];
+    if (me.addedBy) status += `<p class="note" style="margin-top:0">${esc(me.addedBy)} added you to this team.${me.canLeave ? " Not your team? You can leave it." : ""}</p>`;
+    if (me.canLeave) btns.push(`<button class="danger" data-act="leave">Leave team</button>`);
+    if (me.canWithdraw) btns.push(`<button data-act="withdraw">${me.withdrawsTeam ? "Withdraw team" : "Withdraw"}</button>`);
+    if (btns.length) status += `<div class="row">${btns.join("")}</div>`;
+    if (me.canWithdraw || me.canLeave) status += `<p class="note">Can't make it? ${me.withdrawsTeam ? "Withdraw your team" : me.canLeave && !me.canWithdraw ? "Leave the team" : "Withdraw"} any time before the bracket starts, so another team can play.</p>`;
+    if (me.canRename) status += `<div style="margin-top:10px"><div class="field"><span>Team name</span>
+      <div class="row" style="flex-wrap:nowrap"><input id="renameTeam" maxlength="16" value="${esc(team?.name ?? "")}" placeholder="Blank = random name"><button id="saveName">Save</button></div></div>
+      <p class="note">Up to 16 characters. Any teammate can change it until the bracket starts.</p></div>`;
+    if (me.canInvite) status += `<div style="margin-top:10px"><div class="field"><span>${DIRECT(c) ? "Add a teammate" : "Invite a teammate"}</span><div id="invitePick"></div></div><div class="row" style="margin-top:6px"><button class="primary" id="sendInvite" disabled>${DIRECT(c) ? "Add to team" : "Send invite"}</button></div></div>`;
+  } else if (me.canSignup || me.canCreateTeam) {
+    const teamForm = `<div class="field"><span>Team name <span class="muted">(optional, up to 16 characters)</span></span><input id="teamName" maxlength="16" placeholder="Blank = random name"></div>
+      <div class="field" style="margin-top:8px"><span>${c.teamSize === 2 ? "Teammate" : `Teammates (pick ${c.teamSize - 1})`} <span class="muted">${DIRECT(c) ? "· added straight away, no sign-in needed" : "· they must sign in and accept"}</span></span><div id="matePick"></div></div>
+      ${DIRECT(c) ? `<p class="note">Teammates you add can leave the team if they didn't agree to it.</p>` : ""}
+      <div class="row" style="margin-top:8px"><button class="primary" id="createTeam" disabled>Create team</button></div>`;
+    status = `<p style="margin:0 0 8px">Signups close ${fmt(c.signupClose)}.</p>`;
+    if (me.canSignup && me.canCreateTeam) status += `<button class="primary" data-act="signup">Sign up solo</button>
+      <p class="note">Solo players are auto-balanced into teams of ${c.teamSize}.</p>
+      <details style="margin-top:8px"><summary><b>Or enter a full team of ${c.teamSize}</b></summary><div style="margin-top:8px">${teamForm}</div></details>`;
+    else if (me.canSignup) status += `<button class="primary" data-act="signup">Sign up</button>`;
+    else status += teamForm;
+  }
+  else if (me.signupBlockedReason && !(me.invites ?? []).length && !me.series) status = `<p class="muted" style="margin:0">${esc(me.signupBlockedReason)}</p>`;
+  if (status) html += `<div class="box"><h3>Your status</h3>${status}</div>`;
+  return html + `<div class="banner" id="tMsg"></div>`;
+}
+
+// ---------- right column: tournament ----------
+
+const PTAB_KEY = "rscev_bracket";
+
+function tournamentPanel(t) {
+  if (!t.exists) return `<div class="panel"><h2 style="margin:0 0 4px">No tournament right now</h2><p class="muted" style="margin:0">Check back later.</p></div>`;
+  const c = t.config;
+  const B = t.brackets ?? [];
+  const multi = B.length > 1;
+  const split = c.split && c.split !== "none";
+  const offered = t.levels ?? [];
+  const restrictions = split ? null : [c.mmrCap ? `Team MMR ≤ ${c.mmrCap}` : null, c.tier ? `${esc(c.tier)} and below` : null].filter(Boolean).join(" · ") || "None";
+  const name = (p) => `<span>${esc(p.name)}${p.pending ? " (invited)" : ""}</span>`;
+
+  // Which bracket to show: remembered tab, else the viewer's own, else the first.
+  const cur = B.length ? bracketTab(PTAB_KEY, B, String(t.me?.bracketId ?? B[0].id)) : null;
+  const curB = B.find((b) => String(b.id) === cur) ?? B[0] ?? null;
+  const bv = curB?.bracket ?? null;
+  const inCur = (x) => !curB || x.bracketId === curB.id;
+  const seedOf = (id) => { const x = bv?.series.flatMap((s) => [s.teamA, s.teamB]).find((y) => y?.id === id); return x?.seed ?? x?.grp; };
+  const teams = [...t.teams.filter(inCur)].sort((a, b) => (bv ? String(seedOf(a.id) ?? "zz").localeCompare(String(seedOf(b.id) ?? "zz"), undefined, { numeric: true }) : 0));
+  const waitlist = t.waitlist.filter(inCur);
+  const format = curB?.format ? ({ double: "Double elimination (Bo7 grand final, upper bracket starts 1-0)", groups: `Groups (${c.groupSeries === "bo5" ? "Bo5" : c.groupSeries === "bo3" ? "Bo3" : "3-game"} series round robin) → playoffs`, swiss: `Swiss (Bo${c.bestOf?.swiss ?? 3}) → playoffs` }[curB.format] ?? "Single elimination") : "Set after team review";
+
+  // Before brackets exist, a split event lists signups by level.
+  const byLevel = split && !B.length && t.players.length
+    ? [...new Set(t.players.map((p) => p.level ?? "Level unknown"))].map((lv) => `<div style="margin-bottom:6px"><b>${esc(lv)}</b> <span class="count">(${t.players.filter((p) => (p.level ?? "Level unknown") === lv).length})</span><div class="names">${t.players.filter((p) => (p.level ?? "Level unknown") === lv).map(name).join("")}</div></div>`).join("")
+    : null;
+
+  return `<div class="panel">
+    <div class="row" style="justify-content:space-between"><h2 style="margin:0;font-size:20px">${esc(t.name)}</h2><span class="pill ${STATUS_PILL[t.status] ?? ""}">${STATUS_LABEL[t.status] ?? t.status}</span></div>
+    ${c.description ? `<p style="white-space:pre-line">${esc(c.description)}</p>` : ""}
+    ${c.test ? `<div class="banner warn" style="margin-top:10px">TEST EVENT: made-up players, nothing here is saved or counted.</div>` : ""}${c.official === false && !c.test ? `<div class="banner info" style="margin-top:10px">Unofficial event: results don't count toward stats or leaderboards.</div>` : ""}
+    ${t.status === "complete" && t.eventId ? `<div class="banner ok" style="margin-top:10px">🏆 Final standings and points are on the <a href="/stats?event=${t.eventId}">event page</a>.</div>` : ""}
+    <div class="box" style="margin-top:10px"><div class="set">
+      <span class="k">Mode</span><span class="v">${modeText(c)}</span>
+      ${split ? `<span class="k">Brackets</span><span class="v">${c.split === "division" ? "By division" : "By tier"}: ${offered.map(esc).join(", ")}<br><span class="muted" style="font-weight:400">You play at your own level (a team at its highest player's). Small brackets merge with a neighbour.</span></span>` : ""}
+      <span class="k">Format</span><span class="v">${multi ? "Set per bracket after team review" : format}${c.teamSize === 1 ? " · seeded by tier" : ""}</span>
+      <span class="k">Signups</span><span class="v">${signupLabel(c.signupType, c.teamSize)}</span>
+      ${restrictions !== null ? `<span class="k">Restrictions</span><span class="v">${restrictions}</span>` : ""}
+      <span class="k">Starts</span><span class="v">${fmt(c.startTime)}</span>
+      <span class="k">Signups close</span><span class="v">${fmt(c.signupClose)}</span>
+      <span class="k">Withdraw</span><span class="v">Any time before the bracket starts</span>
+    </div></div>
+    ${multi ? tabsBar(B, String(curB.id), false) : ""}
+    ${multi && curB ? `<p class="note" style="margin-top:0"><b>${esc(curB.name)}</b> · ${curB.teamCount} teams · ${esc(format)}</p>` : ""}
+    ${bv ? `<div class="box"><h3>Bracket</h3>${renderBracket(bv, { mine: t.me?.teamId })}</div>` : ""}
+    ${teams.length ? `<div class="box"><h3>Teams <span class="count">(${teams.length})</span></h3><div class="scroll"><table>
+      <thead><tr>${bv ? `<th class="n">${bv.groups ? "Group" : "Seed"}</th>` : ""}<th>Team</th><th>Players</th></tr></thead>
+      <tbody>${teams.map((tm) => `<tr${tm.id === t.me?.teamId ? ' class="ready"' : ""}>${bv ? `<td class="n">${seedOf(tm.id) ?? ""}</td>` : ""}<td class="nm">${esc(tm.name)}${tm.removed ? ` <span class="pill bad">removed</span>` : ""}${split && !B.length && tm.level ? ` <span class="pill">${esc(tm.level)}</span>` : ""}</td><td><div class="names">${tm.members.map(name).join("")}</div>${tm.subs?.length ? `<div class="note">${tm.subs.map((x) => `${esc(x.in)} subbed in for ${esc(x.out)}`).join(" · ")}</div>` : ""}</td></tr>`).join("")}</tbody>
+    </table></div></div>` : ""}
+    ${t.players.length || !t.teams.length ? `<div class="box"><h3>${t.status === "team_review" ? "Not on a team yet" : "Signed up"} <span class="count">(${t.players.length})</span></h3>
+      ${byLevel ?? (t.players.length ? `<div class="names">${t.players.map(name).join("")}</div>` : `<p class="muted" style="margin:0">Nobody yet.</p>`)}</div>` : ""}
+    ${waitlist.length ? `<div class="box"><h3>Waitlist <span class="count">(${waitlist.length})</span></h3><div class="names">${waitlist.map(name).join("")}</div></div>` : ""}
+  </div>`;
+}
+
+// ---------- wiring ----------
+
+let lastStatus = null, isStaff = false;
+async function load() {
+  const [me, t] = await Promise.all([api("/api/me").catch(() => ({ loggedIn: false })), api("/api/tournament").catch(() => ({ exists: false }))]);
+  renderHeader(me, "home");
+  isStaff = !!me.isAdmin;
+  const gp = gatePage(me);
+  if (gp) {
+    // Not allowed in yet (server check): just the sign-in / join screen, with any sign-in error above it.
+    const err = ERRORS[new URLSearchParams(location.search).get("error")];
+    document.querySelector(".layout")?.classList.add("solo");
+    $("side").innerHTML = (err ? `<div class="banner bad gate">${esc(err)}</div>` : "") + gp;
+    $("tournament").innerHTML = "";
+    lastStatus = null;
+    return;
+  }
+  document.querySelector(".layout")?.classList.remove("solo");
+  lastStatus = t.exists ? t.status : null;
+  $("sub").textContent = t.exists ? t.name : "";
+  $("side").innerHTML = identityBox(me) + (t.exists ? actionBoxes(t) : "");
+  $("tournament").innerHTML = tournamentPanel(t);
+
+  if ($("confirmLink")) $("confirmLink").onclick = async (e) => {
+    e.target.disabled = true;
+    try { await api("/api/link/confirm", "POST"); toast("Account linked."); load(); }
+    catch (err) { e.target.disabled = false; banner($("linkMsg"), err.message); }
+  };
+  if (!t.exists) return;
+  const c = t.config;
+  const run = async (b, path, method = "POST", body, done) => {
+    b.disabled = true;
+    try { await api(path, method, body); if (done) toast(done); load(); }
+    catch (err) { b.disabled = false; banner($("tMsg"), err.message); }
+  };
+  document.querySelectorAll("[data-act]").forEach((b) => (b.onclick = () => {
+    const a = b.dataset.act, sid = b.dataset.series;
+    if (a === "signup") return run(b, "/api/tournament/signup", "POST", null, "Signed up.");
+    if (a === "leave") { if (!confirm("Leave this team? You'll be removed from the tournament, and this team can't add you back.")) return; return run(b, "/api/tournament/team/leave", "POST", null, "You left the team."); }
+    if (a === "withdraw") { if (!confirm(t.me?.withdrawsTeam ? "Withdraw your whole team?" : "Withdraw from this tournament?")) return; return run(b, "/api/tournament/signup", "DELETE", null, "Withdrawn."); }
+    if (a === "report") return run(b, `/api/series/${sid}/report`, "POST", { us: Number($("sUs").value), them: Number($("sThem").value) }, "Reported. Waiting for confirmation.");
+    if (a === "confirm") return run(b, `/api/series/${sid}/confirm`, "POST", null, "Result confirmed.");
+    if (a === "retract") return run(b, `/api/series/${sid}/retract`, "POST", null, "Report retracted.");
+    if (a === "dispute") { if (!confirm("Dispute this result? An admin will review it.")) return; return run(b, `/api/series/${sid}/dispute`, "POST", null, "Disputed. An admin will review."); }
+    if (a === "accept" || a === "decline") return run(b, `/api/tournament/invites/${b.dataset.team}/${a}`, "POST", null, a === "accept" ? "Joined team." : "Invite declined.");
+  }));
+  if ($("matePick")) {
+    let mates = [];
+    picker($("matePick"), c.teamSize - 1, (p) => { mates = p; $("createTeam").disabled = p.length !== c.teamSize - 1; }, DIRECT(c));
+    $("createTeam").onclick = () => run($("createTeam"), "/api/tournament/team", "POST", { name: $("teamName").value, members: mates.map((m) => m.rscId) }, DIRECT(c) ? "Team created." : "Team created. Invites sent.");
+  }
+  document.querySelectorAll("[data-btab]").forEach((b) => (b.onclick = () => { setBracketTab(PTAB_KEY, b.dataset.btab); load(); }));
+  if ($("saveName")) $("saveName").onclick = () => run($("saveName"), "/api/tournament/team/name", "POST", { name: $("renameTeam").value }, "Team name saved.");
+  if ($("invitePick")) {
+    let one = [];
+    picker($("invitePick"), 1, (p) => { one = p; $("sendInvite").disabled = p.length !== 1; }, DIRECT(c));
+    $("sendInvite").onclick = () => run($("sendInvite"), "/api/tournament/team/invite", "POST", { rscId: one[0].rscId }, DIRECT(c) ? "Teammate added." : "Invite sent.");
+  }
+}
+
+load();
+autoRefresh(load, () => !LIVE_STATUSES.includes(lastStatus), () => (isStaff ? 60000 : 120000)); // players 2 min, staff 1 min (they can reload any time)

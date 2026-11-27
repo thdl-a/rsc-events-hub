@@ -1,0 +1,28 @@
+name = "events"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+# API/auth routes hit the Worker first; everything else is served as static files.
+run_worker_first = ["/api/*", "/auth/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "events"
+# Placeholder. Real ID is set at deploy time (not committed).
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+# Per-IP rate limits (Cloudflare Workers rate limiting). Counted per Cloudflare location, so they're approximate.
+# API: 120 requests per minute (a busy admin page makes about 10 per refresh). Sign-in: 20 per minute.
+[[ratelimits]]
+name = "API_LIMIT"
+namespace_id = "1001"
+simple = { limit = 120, period = 60 }
+
+[[ratelimits]]
+name = "AUTH_LIMIT"
+namespace_id = "1002"
+simple = { limit = 20, period = 60 }

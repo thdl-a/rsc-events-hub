@@ -1,0 +1,27 @@
+# Changelog
+
+## Unreleased
+
+First release candidate.
+
+### Events
+- Solo, team and mixed signups; 1v1 to team sizes; auto-balanced teams by MMR with a team-review step.
+- Formats: single elimination, double elimination, groups then playoffs (8 or 16 teams), Swiss then playoffs.
+- Split events by division or tier; per-event series lengths; seeding by tier (1v1) or random (teams).
+- Score reporting by players with confirmation; staff overrides, forfeits and clears.
+- Signups close automatically at the signups close time; no check-in. Late players and teams can be added, and teams removed during the bracket (their remaining series are forfeits).
+- Live substitutions; test events with made-up players; .xlsx export.
+
+### Season and stats
+- Seasons, leaderboard points, per-bracket weights, official/unofficial events, archived events, player and event stats pages.
+
+### Administration
+- Contracts sheet, tier order, MMR overrides, manual account links, staff roles (Head/Admin and Member), audit log.
+- Maintenance mode (site offline for non-staff), optional Discord server check, presence counter.
+- Read-only demo with sample data.
+
+### Security
+- Discord sign-in with signed HTTP-only sessions; roles read from the database on every request.
+- Origin check on every state-changing request; Content-Security-Policy and anti-framing headers.
+- Committee members cannot score their own series, or change, add or remove their own team or themselves.
+- Per-IP rate limits on `/api/*` and `/auth/*`.
