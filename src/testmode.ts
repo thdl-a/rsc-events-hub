@@ -31,7 +31,7 @@ export async function handleTestAdmin(req: Request, db: D1Database, path: string
     if (premade) count = Math.floor(count / size) * size;
     if (count < 1) return json({ error: `Add at least ${size} players to make a team.` }, 400);
     const order = await tierOrder(db);
-    if (!order.length) return json({ error: "Set the tier order in Settings first (test players use your real tiers)." }, 400);
+    if (!order.length) return json({ error: "Set the tier order on the Admin tab first (test players use your real tiers)." }, 400);
 
     const have = (await db.prepare("SELECT COUNT(*) AS n FROM test_players").first<{ n: number }>())!.n;
     if (have + count > 200) return json({ error: "Up to 200 test players at a time." }, 400);

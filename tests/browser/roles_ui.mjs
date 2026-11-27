@@ -92,7 +92,7 @@ const open = async (who, tab, w = 1300) => {
 };
 const tabs = (pg) => pg.$$eval("#tabs button", (b) => b.map((x) => x.textContent));
 let pg = await open(A, "run");
-ok(JSON.stringify(await tabs(pg)) === JSON.stringify(["Run", "Setup", "Season", "History", "Players", "Team", "Audit log"]), "head tabs", await tabs(pg));
+ok(JSON.stringify(await tabs(pg)) === JSON.stringify(["Run", "Setup", "History", "Players", "Team", "Admin", "Audit log"]), "head tabs", await tabs(pg));
 await pg.close();
 pg = await open(M, "run");
 ok(JSON.stringify(await tabs(pg)) === JSON.stringify(["Run", "Setup", "History", "Team"]), "member tabs: Run, Setup, History, Team", await tabs(pg));

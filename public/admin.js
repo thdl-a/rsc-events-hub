@@ -1,5 +1,5 @@
 // Admin page. Heads: Run · Setup · Season · History · Players · Team · Audit log. Committee members: Run · Setup · History · Team.
-const ALL_TABS = [["run", "Run"], ["setup", "Setup"], ["season", "Season"], ["history", "History"], ["players", "Players"], ["team", "Team"], ["audit", "Audit log"]];
+const ALL_TABS = [["run", "Run"], ["setup", "Setup"], ["history", "History"], ["players", "Players"], ["team", "Team"], ["season", "Admin"], ["audit", "Audit log"]];
 const MEMBER_TABS = ["run", "setup", "history", "team"];
 const ROLE_LABEL = { head: "Admin / Committee Head", member: "Events Committee Member" };
 let ROLE = "head";
@@ -297,13 +297,13 @@ function historyTab(h) {
 function guildBox(settings) {
   const g = settings.guild ?? {}, mine = g.pendingBy === ME_ID;
   const status = g.pending
-    ? `<div class="banner warn">Saved, not on yet. ${mine ? "Sign out and sign in again: the check turns on once Discord confirms you're in this server." : "It turns on when the Head who saved it signs in again and is confirmed as a member."}${g.active ? " Until then the current server check stays on." : ""}</div>`
+    ? `<div class="banner warn">Turning on. ${mine ? "Sign out and sign in again: the check turns on once Discord confirms you're in the RSC server." : "It turns on when the Head who pressed it signs in again and is confirmed as a member."}</div>`
     : g.active ? `<div class="banner ok">On. Only members of this Discord server can use the site.</div>`
     : `<div class="banner info">Off. Anyone with a Discord account can sign in.</div>`;
   return `<div class="box"><h3>Discord server check</h3>
-    <p class="note" style="margin-top:0">Only members of this server can use the site. People outside it see a page asking them to join (discord.gg/rsc) and can try a demo. Staff who sign in while not in the server lose staff access until restored on the Team tab.
-    Get the ID in Discord: Developer Mode on, then right-click the server icon → Copy Server ID. A new ID only turns on after you sign in again and Discord confirms you're in that server, and everyone else signs in again once.</p>
-    <div class="row"><input id="guildId" value="${esc(g.pending ?? g.active ?? "")}" placeholder="Discord server ID" inputmode="numeric" aria-label="Discord server ID"><button class="primary" id="saveGuild">Save</button>${g.active || g.pending ? `<button class="danger" id="offGuild">Turn off</button>` : ""}</div>
+    <p class="note" style="margin-top:0">Only members of the RSC Discord can use the site. People outside it see a page asking them to join (discord.gg/rsc) and can try a demo. Staff who sign in while not in the server lose staff access until restored on the Team tab.
+    After you turn it on, sign out and back in: it switches on once Discord confirms you're in the server. Everyone else signs in again once.</p>
+    ${!g.configured ? `<div class="banner bad">The RSC server ID isn't set up yet. It's set once by whoever deploys the site.</div>` : `<div class="row">${g.active || g.pending ? `<button class="danger" id="offGuild">Turn off</button>` : `<button class="primary" id="onGuild">Turn on</button>`}</div>`}
     ${status}<div class="banner" id="guildMsg"></div></div>`;
 }
 
@@ -635,8 +635,8 @@ async function load() {
     await api("/api/admin/settings", "PUT", { maintenance: { on: turningOn, message: $("maintMsg").value } });
   }, "Maintenance mode updated."));
   on("maintSave", guard("maintStatus", () => api("/api/admin/settings", "PUT", { maintenance: { on: true, message: $("maintMsg").value } }), "Message updated."));
-  on("saveGuild", guard("guildMsg", () => api("/api/admin/settings", "PUT", { guildId: $("guildId").value }), "Server ID saved. Sign in again to turn the check on."));
-  on("offGuild", guard("guildMsg", async () => { if (!confirm("Turn off the Discord server check? Anyone with a Discord account will be able to sign in.")) throw new Error("Cancelled."); await api("/api/admin/settings", "PUT", { guildId: "" }); }, "Server check turned off."));
+  on("onGuild", guard("guildMsg", () => api("/api/admin/settings", "PUT", { guildOn: true }), "Sign out and sign in again to finish turning the check on."));
+  on("offGuild", guard("guildMsg", async () => { if (!confirm("Turn off the Discord server check? Anyone with a Discord account will be able to sign in.")) throw new Error("Cancelled."); await api("/api/admin/settings", "PUT", { guildOn: false }); }, "Server check turned off."));
   on("refresh", async () => { const r = await api("/api/admin/refresh", "POST"); $("status").innerHTML = sheetStatus(r.status); toast("Sheet re-read."); });
   on("saveTiers", guard("tierMsg", () => api("/api/admin/settings", "PUT", { tierOrder: $("tiers").value.split("\n") }), "Tier order saved."));
   on("fillTiers", () => {

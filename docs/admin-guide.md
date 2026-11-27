@@ -21,21 +21,21 @@ Members cannot score a series they play in, change the roster of a team they are
 
 - **Run:** run the current event.
 - **Setup:** settings for the current event.
-- **Season:** the Contracts sheet, the tier order, divisions, maintenance mode and the Discord server check. This is the tab to update at the start of each season.
 - **History:** seasons, leaderboard points and past events.
 - **Players:** MMR overrides and manual account links.
 - **Team:** staff list and roles.
+- **Admin:** the Contracts sheet, the tier order, divisions, maintenance mode and the Discord server check. This is the tab to update at the start of each season.
 - **Audit log:** a record of every change made on the Admin page.
 
 ## Start of a season checklist
 
-1. On the Season tab, paste the new Contracts sheet ID or link and press Save. Press Refresh to reload it and check that the status line says the sheet loaded.
+1. On the Admin tab, paste the new Contracts sheet ID or link and press Save. Press Refresh to reload it and check that the status line says the sheet loaded.
 2. Check the tier order and press Save (see below).
 3. On the History tab, press Add season, then Make current on the new season.
 4. Review the leaderboard points and press Save points if you want to change them.
 5. Check the Team tab so the staff list is up to date.
 
-## The Contracts sheet (Season tab)
+## The Contracts sheet (Admin tab)
 
 The site reads player names, MMR and tiers from a Google Sheet. The sheet must be shared as "anyone with the link can view" and must have tabs named MMS and Contracts. You can paste either the sheet's full link or just its ID. Change it each season.
 
@@ -43,38 +43,38 @@ The site reads player names, MMR and tiers from a Google Sheet. The sheet must b
 - If a player's MMR or tier changed in the sheet and the site still shows the old one, press Refresh.
 - If the status line reports a problem, check the sharing setting and the tab names first.
 
-## Tier order (Season tab)
+## Tier order (Admin tab)
 
 Enter one tier per line, highest first. The names must match the Tier column in the Contracts sheet exactly. Press Save. **Fill from sheet** loads the tiers it finds in the sheet so you can check them and reorder.
 
 The tier order controls the highest-tier rule, bracket splitting by tier and by division, and how stats group players. The Divisions box shows what the order produces: the top 3 tiers are Upper, the bottom 3 are Lower, and the rest are Mid.
 
-## Maintenance mode (Season tab)
+## Maintenance mode (Admin tab)
 
 Maintenance mode takes the site offline for everyone except staff, so you can update it safely. Visitors, players and the public see a Down for maintenance page with your message. Staff can still sign in and use everything. Only Events Committee Heads and RSC Admins can turn it on or off.
 
 Use it between events. While it is on, nobody can sign up, report scores or see brackets, and a confirmation box warns you if an event is in progress. To update the site:
 
-1. Turn on maintenance mode on the Season tab. Add a message such as Back in about 15 minutes.
+1. Turn on maintenance mode on the Admin tab. Add a message such as Back in about 15 minutes.
 2. Make the update: deploy the new version and apply any database changes.
 3. Check the site as staff: open the home page and the Admin page.
 4. Turn maintenance mode off.
 
-The person deploying can also force maintenance mode on from the deployment itself, without using the database. If the Season tab says it is off but the site still shows the maintenance page, that setting is still on the deployment and needs to be removed.
+The person deploying can also force maintenance mode on from the deployment itself, without using the database. If the Admin tab says it is off but the site still shows the maintenance page, that setting is still on the deployment and needs to be removed.
 
-## Discord server check (Season tab)
+## Discord server check (Admin tab)
 
 When the server check is on, only members of the RSC Discord can use the site. Everyone else sees a page asking them to join the RSC Discord, with a link to the demo. It is off by default.
 
-1. On the Season tab, under Discord server check, paste the RSC Discord server ID and press Save. The status says Saved, not on yet.
-2. Sign out, sign in again and approve the extra permission Discord asks for. When Discord confirms you are in that server, the check turns on. Because of this step, a wrong ID cannot lock anyone out.
+1. On the Admin tab, under Discord server check, press Turn on. The status says Turning on.
+2. Sign out, sign in again and approve the extra permission Discord asks for. When Discord confirms you are in the RSC Discord, the check turns on. Because of this step, nobody can be locked out by mistake.
 3. Everyone else signs in again once and approves the same permission.
 
 Turning the check off works at once. If Discord is slow or down, nobody is treated as a non-member: sign-in asks them to try again.
 
 Staff who sign in while not in the RSC Discord are paused, not deleted, and the pause is recorded in the audit log. The Team tab shows them as Paused: not in server since a date, with Restore and Remove buttons. Protected admins and the last active Events Committee Head or RSC Admin are never paused.
 
-To find the server ID: with Developer Mode on (see Identity links), right-click the server icon and choose Copy Server ID.
+There is no server ID to type: it is stored once when the site is set up. If the tab says it isn't set up yet, ask whoever deploys the site.
 
 ## Player fixes (Players tab)
 
@@ -97,7 +97,7 @@ To add someone: enter their Discord ID and a name, choose a role, and press Add.
 
 Two safety rules: the last Events Committee Head or RSC Admin cannot be demoted or removed, and a person marked protected cannot be demoted or removed from the site.
 
-When the Discord server check is on, the Team tab also has an In server column, and staff who signed in while not in the RSC Discord are marked Paused. See Discord server check (Season tab).
+When the Discord server check is on, the Team tab also has an In server column, and staff who signed in while not in the RSC Discord are marked Paused. See Discord server check (Admin tab).
 
 The header shows how many signed-in people were active in the last 5 minutes. Hover over the number to see their names (Events Committee Heads and RSC Admins only).
 

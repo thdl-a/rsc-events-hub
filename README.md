@@ -36,7 +36,7 @@ scripts/set-local-sheet.sh <CONTRACTS_SHEET_ID>
 scripts/add-local-admin.sh <YOUR_DISCORD_ID>
 ```
 
-Open `/admin`, set the tier order on the Season tab (Fill from sheet, then reorder).
+Open `/admin`, set the tier order on the Admin tab (Fill from sheet, then reorder).
 
 ## Tests
 

@@ -128,7 +128,7 @@ function renderHeader(me, page) {
   let mb = document.getElementById("maintBanner");
   if (me?.maintenance && me.isAdmin) {
     if (!mb) { mb = document.createElement("div"); mb.id = "maintBanner"; mb.className = "banner warn"; mb.style.margin = "0"; mb.style.borderRadius = "0"; meta.closest("header")?.after(mb); }
-    mb.textContent = "Maintenance mode is on: only staff can use the site right now." + (me.role === "head" ? " Turn it off on the Season tab." : "");
+    mb.textContent = "Maintenance mode is on: only staff can use the site right now." + (me.role === "head" ? " Turn it off on the Admin tab." : "");
   } else mb?.remove();
   $("themeBtn").onclick = cycleTheme;
   if ($("logoutBtn")) $("logoutBtn").onclick = async () => { await fetch("/auth/logout", { method: "POST" }); location.href = "/"; };

@@ -7,7 +7,7 @@ const ERRORS = {
 };
 const NOTICES = {
   guild_on: ["ok", "Discord server check is on. Only members of the RSC Discord can use the site now."],
-  guild_not_member: ["bad", "You're not in the Discord server you saved, so the server check was not turned on. Check the server ID on the Season tab."],
+  guild_not_member: ["bad", "Discord says you're not in the RSC server, so the server check was not turned on."],
   guild_check_failed: ["warn", "Couldn't reach Discord to confirm the server, so the check is still off. Sign in again to retry."],
 };
 

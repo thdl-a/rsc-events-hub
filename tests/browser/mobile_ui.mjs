@@ -33,7 +33,7 @@ const go = async (path, label) => {
   if (OUT) await pg.screenshot({ path: `${OUT}/mobile-${label.replace(/\W+/g, "-")}.png`, fullPage: true });
 };
 await go("/admin", "admin run (team review)");
-for (const [tab, name] of [["setup", "Setup"], ["season", "Season"], ["history", "History"], ["players", "Players"], ["team", "Team"], ["audit", "Audit log"]]) {
+for (const [tab, name] of [["setup", "Setup"], ["history", "History"], ["players", "Players"], ["team", "Team"], ["season", "Admin"], ["audit", "Audit log"]]) {
   await pg.goto(B + "/admin", { waitUntil: "networkidle0" });
   const clicked = await pg.evaluate((n) => { const b = [...document.querySelectorAll("nav button, .tabs button, [data-tab]")].find((x) => x.textContent.trim() === n); if (b) b.click(); return !!b; }, name);
   await new Promise((r) => setTimeout(r, 900));

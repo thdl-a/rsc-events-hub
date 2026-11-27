@@ -194,7 +194,7 @@ function validateConfig(input: Partial<Config>, order: string[]): { cfg: Config 
     c.tier = null;
     c.mmrCap = null;
     const all = splitKeys(c.split, order);
-    if (!all.length) return { error: "Set the tier order (Season tab) before splitting by tier or division." };
+    if (!all.length) return { error: "Set the tier order (Admin tab) before splitting by tier or division." };
     const offered = offeredKeys(c.split, order, Array.isArray(c.offered) ? c.offered.map(String) : null);
     if (Array.isArray(c.offered) && c.offered.length && !offered.length) return { error: "Pick at least one bracket to offer." };
     c.offered = !Array.isArray(c.offered) || !c.offered.length || offered.length === all.length ? null : offered;

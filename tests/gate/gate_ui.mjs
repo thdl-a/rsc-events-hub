@@ -52,7 +52,7 @@ ok(hits.length === 0, "demo never calls /api or /auth", hits.slice(0, 5));
 ok(errs.length === 0, "demo: no page errors", errs);
 
 // ---------- gate: check on ----------
-sql(`UPDATE settings SET discord_guild_id = '${G}'; INSERT INTO admins (discord_id, label, role, paused_at) VALUES ('${MEM}', 'mem', 'member', datetime('now'))`);
+sql(`UPDATE settings SET discord_guild_id = '${G}', discord_guild_home = '${G}'; INSERT INTO admins (discord_id, label, role, paused_at) VALUES ('${MEM}', 'mem', 'member', datetime('now'))`);
 await cookie(null);
 await pg.goto(B + "/", { waitUntil: "load" }); await wait(() => document.querySelector(".gate"));
 tx = await text();
@@ -86,7 +86,7 @@ ok((await text()).includes("Ask an Events Committee Head or an RSC Admin to rest
 await pg.goto(B + "/admin", { waitUntil: "load" }); await wait(() => document.body.innerText.includes("paused"));
 ok((await text()).includes("Your staff access was paused"), "paused staff: admin page explains");
 
-// head: Team + Season tabs
+// head: Team + Admin tabs
 await cookie(mint(HEAD, { g: G, m: true }));
 await adminTab("Team"); await wait(() => document.querySelector("[data-restore]"));
 tx = await text();
@@ -95,19 +95,20 @@ ok(!!(await pg.$(`[data-restore='${MEM}']`)) && !!(await pg.$(`[data-del='${MEM}
 ok(/Yes · /.test(tx), "In server: last confirmed date");
 await pg.click(`[data-restore='${MEM}']`); await wait(() => !document.querySelector("[data-restore]"));
 ok(!(await pg.$("[data-restore]")) && sql(`SELECT paused_at p FROM admins WHERE discord_id='${MEM}'`)[0].p === null, "Restore clears the pause");
-await adminTab("Season"); await wait(() => document.getElementById("guildId"));
+await adminTab("Admin"); await wait(() => document.getElementById("offGuild"));
 tx = await text();
-ok(tx.includes("Discord server check") && tx.includes("On. Only members"), "Season tab: check is on", tx.slice(0, 500));
-await pg.$eval("#guildId", (i) => (i.value = "222222222222222222"));
-await pg.click("#saveGuild"); await wait(() => document.body.innerText.includes("Saved, not on yet"));
-tx = await text();
-ok(tx.includes("Saved, not on yet") && tx.includes("Sign out and sign in again") && tx.includes("current server check stays on"), "saving a new ID: pending, current check stays", tx.slice(0, 600));
-ok(sql("SELECT discord_guild_id a FROM settings")[0].a === G, "active ID unchanged while pending");
+ok(tx.includes("Discord server check") && tx.includes("On. Only members") && !(await pg.$("#guildId")), "Admin tab: check is on, no server ID field", tx.slice(0, 500));
 await pg.click("#offGuild"); await wait(() => document.body.innerText.includes("Off. Anyone"));
-ok((await text()).includes("Off. Anyone with a Discord account"), "Turn off");
+ok((await text()).includes("Off. Anyone with a Discord account") && sql("SELECT discord_guild_home h FROM settings")[0].h === G, "Turn off keeps the stored ID");
+await pg.click("#onGuild"); await wait(() => document.body.innerText.includes("Turning on"));
+tx = await text();
+ok(tx.includes("Turning on") && tx.includes("Sign out and sign in again") && sql("SELECT discord_guild_pending p FROM settings")[0].p === G, "Turn on: pending until you sign in again", tx.slice(0, 600));
+sql("UPDATE settings SET discord_guild_home = NULL, discord_guild_pending = NULL");
+await adminTab("Team"); await adminTab("Admin"); await wait(() => document.body.innerText.includes("Discord server check"));
+ok((await text()).includes("isn't set up yet") && !(await pg.$("#onGuild")), "no stored ID: explains, no Turn on button");
 await adminTab("Team"); await wait(() => document.querySelector("#addAdmin"));
 ok(!(await text()).includes("In server"), "check off: no In server column");
 ok(errs.length === 0, "no page errors", errs);
 await br.close();
-sql(`DELETE FROM admins WHERE discord_id != '${HEAD}'; UPDATE settings SET discord_guild_id = NULL, discord_guild_pending = NULL, discord_guild_pending_by = NULL`);
+sql(`DELETE FROM admins WHERE discord_id != '${HEAD}'; UPDATE settings SET discord_guild_id = NULL, discord_guild_pending = NULL, discord_guild_pending_by = NULL, discord_guild_home = NULL`);
 console.log(fails ? `${fails} FAILED` : "ALL PASSED"); process.exit(fails ? 1 : 0);

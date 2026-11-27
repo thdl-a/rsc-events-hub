@@ -10,12 +10,12 @@ Do this between events, never while one is running.
 
 1. `npm test` passes and `npx tsc --noEmit` is clean.
 2. **Back up the database:** `scripts/backup.sh`. Keep the file private (it contains player data).
-3. **Turn on maintenance mode** (Admin, Season tab, with a message such as "Back in about 15 minutes"). If the site is already broken, use `npx wrangler deploy --var MAINTENANCE:1` instead.
+3. **Turn on maintenance mode** (Admin page, Admin tab, with a message such as "Back in about 15 minutes"). If the site is already broken, use `npx wrangler deploy --var MAINTENANCE:1` instead.
 4. **Apply new migrations first:** `npm run db:migrate:remote`. Migrations only add tables and columns, so the old code keeps working until the new code is deployed.
 5. **Deploy the code:** `npx wrangler deploy` (without `--var MAINTENANCE:1` once you are done, otherwise the hard switch stays on).
 6. **Smoke test as staff:**
    - Home page loads and you are signed in.
-   - Admin page loads on every tab; Season tab shows the sheet loaded.
+   - Admin page loads on every tab; the Admin tab shows the sheet loaded.
    - `<WORKER_URL>/api/tournament` answers.
    - Open the demo.
 7. **Turn maintenance mode off** and check the home page as a signed-out visitor.
@@ -31,6 +31,7 @@ Do this between events, never while one is running.
    - the Contracts sheet ID: `UPDATE settings SET contracts_sheet_id = '<CONTRACTS_SHEET_ID>' WHERE id = 1`
    - the tier order (JSON array, highest first) in `settings.tier_order`
    - at least one head admin in `admins` (role `head`, `protected = 1`)
+   - the RSC Discord server ID (fixed, used by the server check): `UPDATE settings SET discord_guild_home = '<RSC_SERVER_ID>' WHERE id = 1`
    - run these with `npx wrangler d1 execute events --remote --command "..."`.
 6. `npx wrangler deploy`, then the smoke test above.
 7. In `wrangler.toml` the two `[[ratelimits]]` blocks need Cloudflare's rate limiting binding. If deploy rejects them on your plan, remove the blocks; the code works without them (nothing is limited).

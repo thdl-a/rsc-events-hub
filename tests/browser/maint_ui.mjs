@@ -1,4 +1,4 @@
-// Browser: maintenance page for visitors, staff banner, Season tab switch.
+// Browser: maintenance page for visitors, staff banner, Admin tab switch.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs"; import crypto from "node:crypto"; import puppeteer from "puppeteer-core";
 const [ROOT, STATE, OUT] = process.argv.slice(2); process.chdir(ROOT);
@@ -22,7 +22,7 @@ const settle = () => new Promise((r) => setTimeout(r, 1200));
 const head = await open(mint("998000000000000001"), "/admin");
 await head.click('[data-tab="season"]'); await settle();
 let t = await body(head);
-ok(/Maintenance mode/.test(t) && /Off\. The site is open to everyone/.test(t) && /Turn on maintenance/.test(t), "Season tab: maintenance box, off", t.slice(0, 300));
+ok(/Maintenance mode/.test(t) && /Off\. The site is open to everyone/.test(t) && /Turn on maintenance/.test(t), "Admin tab: maintenance box, off", t.slice(0, 300));
 await head.type("#maintMsg", "Back in about 15 minutes");
 await head.click("#maintToggle"); await settle();
 t = await body(head);
