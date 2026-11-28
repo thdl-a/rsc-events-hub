@@ -65,7 +65,25 @@ async function loadTab(sheetId: string, tab: string): Promise<string[][]> {
   return rows;
 }
 
+let seasonCache: { at: number; n: number | null } | null = null;
+/** Current season number, read from the Contracts sheet's own title (e.g. "S27 RSC 3s Contracts"). null if unknown; never throws. */
+export async function sheetSeason(db: D1Database): Promise<number | null> {
+  if (seasonCache && Date.now() - seasonCache.at < (seasonCache.n === null ? 5 * 60 * 1000 : 60 * 60 * 1000)) return seasonCache.n;
+  let n: number | null = null;
+  try {
+    const res = await fetch(`https://docs.google.com/spreadsheets/d/${encodeURIComponent(await getSheetId(db))}/htmlview`, { signal: AbortSignal.timeout(2500) });
+    if (res.ok) {
+      const title = /<title>([^<]*)<\/title>/i.exec((await res.text()).slice(0, 20000))?.[1] ?? "";
+      const m = /\bS(?:eason)?\s*(\d{1,3})\b/i.exec(title);
+      if (m) n = Number(m[1]);
+    }
+  } catch { /* the label is optional */ }
+  seasonCache = { at: Date.now(), n };
+  return n;
+}
+
 export function clearSheetCache(): void {
+  seasonCache = null;
   cache.clear();
 }
 

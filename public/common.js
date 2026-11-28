@@ -131,6 +131,8 @@ function renderHeader(me, page) {
   parts.push(me?.loggedIn ? `<button id="logoutBtn">Sign out</button>` : `<a class="hbtn primary" href="/auth/login">Sign in with Discord</a>`);
   parts.push(`</span>`);
   meta.innerHTML = parts.join("");
+  const h1a = document.querySelector("header h1 a");
+  if (h1a && me?.season && !document.getElementById("seasonTag")) h1a.insertAdjacentHTML("afterend", `<span class="season" id="seasonTag">Season ${Number(me.season)}</span>`);
   // Staff keep working while the site is in maintenance mode: remind them everyone else is locked out.
   let mb = document.getElementById("maintBanner");
   if (me?.maintenance && me.isAdmin) {

@@ -3,7 +3,7 @@ import { getRole, handleAdmin } from "./admin";
 import { handleStats } from "./history";
 import { handleSeriesPlayer } from "./series";
 import { handleTournamentPublic } from "./tournament";
-import { findByDiscordId, findByRscId, SheetNotConfigured } from "./sheets";
+import { findByDiscordId, findByRscId, SheetNotConfigured, sheetSeason } from "./sheets";
 import { checkMembership, DISCORD_API, GATE_MESSAGE, gateFor, guildSettings, JOIN_URL, MAINTENANCE_DEFAULT, syncStaff, type Gate } from "./guild";
 
 export interface Env {
@@ -135,19 +135,20 @@ async function handleApi(req: Request, env: Env, url: URL): Promise<Response> {
   // Server membership gate: with the check on, only members of the RSC Discord get past this point.
   // /api/me always answers, so the page can show the sign-in or join screen.
   const gs = await guildSettings(env.DB);
+  const season = url.pathname === "/api/me" && req.method === "GET" ? await sheetSeason(env.DB) : null; // current season, from the Contracts sheet title
 
   // Maintenance mode: only staff get through (they need to be able to turn it off). Everyone else, signed in or not, gets a "back soon" answer.
   // /auth/* stays open so staff can sign in.
   const maintenance = env.MAINTENANCE === "1" || gs.maintenance;
   if (maintenance && (!session || (await getRole(env.DB, session.discordId)) === null)) {
     const message = gs.maintenanceMessage || MAINTENANCE_DEFAULT;
-    if (url.pathname === "/api/me" && req.method === "GET") return json({ loggedIn: !!session, username: session?.username ?? null, gate: "maintenance", message, isAdmin: false, role: null });
+    if (url.pathname === "/api/me" && req.method === "GET") return json({ loggedIn: !!session, username: session?.username ?? null, gate: "maintenance", message, isAdmin: false, role: null, season });
     return json({ error: message, gate: "maintenance" }, 503, { "Retry-After": "300" });
   }
 
   const gate: Gate = gateFor(gs.active, session);
   if (url.pathname === "/api/me" && req.method === "GET" && gate !== "ok") {
-    return json({ loggedIn: !!session && gate !== "recheck", username: session?.username ?? null, gate, joinUrl: JOIN_URL, isAdmin: false, role: null });
+    return json({ loggedIn: !!session && gate !== "recheck", username: session?.username ?? null, gate, joinUrl: JOIN_URL, isAdmin: false, role: null, season });
   }
   if (gate !== "ok") return json({ error: GATE_MESSAGE[gate], gate, joinUrl: JOIN_URL }, gate === "guest" ? 403 : 401);
 
@@ -167,7 +168,7 @@ async function handleApi(req: Request, env: Env, url: URL): Promise<Response> {
   if (url.pathname.startsWith("/api/admin/")) return handleAdmin(req, env.DB, session, url.pathname);
 
   if (url.pathname === "/api/me" && req.method === "GET") {
-    if (!session) return json({ loggedIn: false });
+    if (!session) return json({ loggedIn: false, season });
     const role = await getRole(env.DB, session.discordId);
     // Currently online: everyone sees the count; only Admins / Committee Heads see names. Never breaks sign-in if it fails.
     let online: { count: number; names?: string[] } | undefined;
@@ -182,7 +183,7 @@ async function handleApi(req: Request, env: Env, url: URL): Promise<Response> {
         online = { count: (await env.DB.prepare("SELECT COUNT(*) AS n FROM presence WHERE seen_at > ?").bind(now - 300).first<{ n: number }>())?.n ?? 1 };
       }
     } catch { /* presence is optional */ }
-    const base = { online, ...(maintenance ? { maintenance: true } : {}), loggedIn: true, username: session.username, discordId: session.discordId, isAdmin: role !== null, role, gate: "ok", ...(role === null && (await isPaused(env.DB, session.discordId)) ? { staffPaused: true } : {}) };
+    const base = { season, online, ...(maintenance ? { maintenance: true } : {}), loggedIn: true, username: session.username, discordId: session.discordId, isAdmin: role !== null, role, gate: "ok", ...(role === null && (await isPaused(env.DB, session.discordId)) ? { staffPaused: true } : {}) };
     try {
       const link = await env.DB.prepare("SELECT rsc_id FROM links WHERE discord_id = ?").bind(session.discordId).first<{ rsc_id: string }>();
       if (link) {
