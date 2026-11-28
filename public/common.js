@@ -62,24 +62,31 @@ function toast(text) {
  * The Discord server check: what to show someone who can't use the site yet (signed out, not in the RSC Discord,
  * or signed in before the check was turned on). Returns "" when they're allowed in.
  */
-function gatePage(me) {
+/** Faint bracket drawing behind the hero text. */
+const HERO_ART = `<svg class="heroArt" viewBox="0 0 320 200" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 20h50v40h50M10 60h50M10 140h50v-40h50M10 180h50v-40M110 40h60v60h-60M170 70h60v20h70"/><circle cx="300" cy="90" r="9"/></svg>`;
+const heroBox = (title, lead, row, fine = "", tiles = "") => `<div class="box gate hero"><div class="heroTop">${HERO_ART}<h2>${title}</h2>
+    <p class="lead">${lead}</p><div class="row">${row}</div>${fine ? `<p class="fine">${fine}</p>` : ""}</div>${tiles}</div>`;
+
+function gatePage(me, compact = false) {
   const g = me?.gate;
   if (!g || g === "ok") return "";
   const join = esc(me.joinUrl || "https://discord.gg/rsc");
+  const joinText = join.replace(/^https?:\/\//, "");
   const demo = `<a class="btn" href="/demo">Try the demo</a>`;
-  if (g === "maintenance") return `<div class="box gate"><h2>Down for maintenance</h2>
-    <p>${esc(me.message || "The events site is down for maintenance. Please check back soon.")}</p>
-    <p class="note">Staff can still sign in.</p>
-    <div class="row">${me.loggedIn ? "" : `<a class="btn" href="/auth/login">Staff sign in</a>`}${demo}</div></div>`;
-  if (g === "guest") return `<div class="box gate"><h2>Join the RSC Discord</h2>
-    <p>You're signed in as <b>${esc(me.username ?? "")}</b>, but you're not in the RSC Discord server. The events site is for RSC members.</p>
-    <p class="big">Join the RSC Discord to use the events site: <a href="${join}" target="_blank" rel="noopener">${join.replace(/^https?:\/\//, "")}</a></p>
-    <div class="row"><a class="btn primary" href="${join}" target="_blank" rel="noopener">Join the RSC Discord</a><a class="btn" href="/auth/login">I've joined, sign in again</a>${demo}</div></div>`;
+  if (g === "maintenance") return heroBox("Down for maintenance", esc(me.message || "The events site is down for maintenance. Please check back soon."),
+    `${me.loggedIn ? "" : `<a class="btn primary" href="/auth/login">Staff sign in</a>`}${demo}`, "Staff can still sign in.");
+  if (g === "guest") return heroBox("Join the RSC Discord", `You're signed in as <b>${esc(me.username ?? "")}</b>, but you're not in the RSC Discord server. The events site is for RSC members.`,
+    `<a class="btn primary" href="${join}" target="_blank" rel="noopener">Join the RSC Discord</a><a class="btn" href="/auth/login">I've joined, sign in again</a>${demo}`,
+    `Join the RSC Discord to use the events site: <a href="${join}" target="_blank" rel="noopener">${joinText}</a>`);
   const again = g === "recheck";
-  return `<div class="box gate"><h2>${again ? "Please sign in again" : "Welcome to RSC Events"}</h2>
-    <p>${again ? "The site now checks that you're in the RSC Discord. Sign in again to continue." : "Sign in with Discord to sign up for tournaments, report scores and see stats. You need to be in the RSC Discord server."}</p>
-    <div class="row"><a class="btn primary" href="/auth/login">Sign in with Discord</a>${demo}</div>
-    <p class="note">Not in the server yet? Join the RSC Discord: <a href="${join}" target="_blank" rel="noopener">${join.replace(/^https?:\/\//, "")}</a></p></div>`;
+  const tiles = again || compact ? "" : `<div class="heroTiles">
+    <div class="hTile"><b>Sign up</b><span>Join solo and get a balanced team, or bring your own.</span></div>
+    <div class="hTile"><b>Play</b><span>Brackets, Swiss and group stages. Report scores right here.</span></div>
+    <div class="hTile"><b>Track</b><span>Leaderboards, seasons and player stats.</span></div></div>`;
+  return heroBox(again ? "Please sign in again" : "Welcome to RSC Events",
+    again ? "The site now checks that you're in the RSC Discord. Sign in again to continue." : "Sign in with Discord to sign up for tournaments, report scores and see stats. You need to be in the RSC Discord server.",
+    `<a class="btn primary" href="/auth/login">Sign in with Discord</a>${demo}`,
+    `Not in the server yet? Join the RSC Discord: <a href="${join}" target="_blank" rel="noopener">${joinText}</a>`, tiles);
 }
 
 /** Show a message in a .banner element. kind: ok | warn | bad | info */

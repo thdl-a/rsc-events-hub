@@ -47,8 +47,7 @@ function identityBox(me) {
   const nt = NOTICES[new URLSearchParams(location.search).get("notice")];
   const e = (err ? `<div class="banner bad">${esc(err)}</div>` : "") + (nt ? `<div class="banner ${nt[0]}">${esc(nt[1])}</div>` : "")
     + (me.staffPaused ? `<div class="banner warn">Your staff access was paused because you weren't in the RSC Discord when you signed in. Ask an Events Committee Head or an RSC Admin to restore it.</div>` : "");
-  if (!me.loggedIn) return `<div class="box"><h2>Welcome</h2>${e}<p>Sign in with Discord to sign up for tournaments and report your scores.</p>
-    <a class="btn primary" href="/auth/login">Sign in with Discord</a></div>`;
+  if (!me.loggedIn) return e + gatePage({ gate: "signin" }, true);
   switch (me.state) {
     case "linked":
       return `<div class="box"><div class="row"><h2 style="margin:0">${esc(me.playerName ?? "(name unavailable)")}</h2><span class="pill ok">Linked</span></div>${e}</div>`;
