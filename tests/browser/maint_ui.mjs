@@ -18,13 +18,15 @@ const open = async (tok, path, w = 1200) => {
 };
 const body = (pg) => pg.evaluate(() => document.body.innerText);
 const settle = () => new Promise((r) => setTimeout(r, 1200));
+// Wait until the page text matches (up to 10s) so a busy machine can't make the test flaky.
+const until = async (pg, re, neg) => { for (let i = 0; i < 40; i++) { const x = await body(pg); if (re.test(x) && !(neg && neg.test(x))) return; await new Promise((r) => setTimeout(r, 250)); } };
 
 const head = await open(mint("998000000000000001"), "/admin");
 await head.click('[data-tab="season"]'); await settle();
 let t = await body(head);
 ok(/Maintenance mode/.test(t) && /Off\. The site is open to everyone/.test(t) && /Turn on maintenance/.test(t), "Admin tab: maintenance box, off", t.slice(0, 300));
 await head.type("#maintMsg", "Back in about 15 minutes");
-await head.click("#maintToggle"); await settle();
+await head.click("#maintToggle"); await settle(); await until(head, /Maintenance mode is on: only staff/);
 t = await body(head);
 ok(/Turn off maintenance/.test(t) && /On\. Only staff can use the site/.test(t) && /Maintenance mode is on: only staff/.test(t), "turned on: box and staff banner show", t.slice(0, 300));
 await head.screenshot({ path: `${OUT}/maint-season.png`, fullPage: true });
@@ -42,7 +44,7 @@ const staff = await open(mint("998000000000000001"), "/");
 t = await body(staff);
 ok(!/Down for maintenance/.test(t) && /Maintenance mode is on/.test(t), "staff on the public page: works, with a banner", t.slice(0, 200));
 
-await head.click("#maintToggle"); await settle();
+await head.click("#maintToggle"); await settle(); await until(head, /Off\. The site is open to everyone/, /Maintenance mode is on/);
 t = await body(head);
 ok(/Off\. The site is open to everyone/.test(t) && !/Maintenance mode is on/.test(t), "turned off: box and banner gone", t.slice(0, 300));
 await anon.reload({ waitUntil: "networkidle0" });

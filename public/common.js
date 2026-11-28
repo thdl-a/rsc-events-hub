@@ -62,8 +62,8 @@ function toast(text) {
  * The Discord server check: what to show someone who can't use the site yet (signed out, not in the RSC Discord,
  * or signed in before the check was turned on). Returns "" when they're allowed in.
  */
-/** Faint bracket drawing behind the hero text. */
-const HERO_ART = `<svg class="heroArt" viewBox="0 0 320 200" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 20h50v40h50M10 60h50M10 140h50v-40h50M10 180h50v-40M110 40h60v60h-60M170 70h60v20h70"/><circle cx="300" cy="90" r="9"/></svg>`;
+/** Faint 8-team single-elimination bracket behind the hero text. */
+const HERO_ART = `<svg class="heroArt" viewBox="0 0 320 200" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 12H60V36H10M60 24H120M10 64H60V88H10M60 76H120M10 112H60V136H10M60 124H120M10 164H60V188H10M60 176H120M120 24V76M120 50H180M120 124V176M120 150H180M180 50V150M180 100H291"/><circle cx="300" cy="100" r="9"/></svg>`;
 const heroBox = (title, lead, row, fine = "", tiles = "") => `<div class="box gate hero"><div class="heroTop">${HERO_ART}<h2>${title}</h2>
     <p class="lead">${lead}</p><div class="row">${row}</div>${fine ? `<p class="fine">${fine}</p>` : ""}</div>${tiles}</div>`;
 

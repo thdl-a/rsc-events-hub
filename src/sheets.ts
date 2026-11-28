@@ -66,9 +66,8 @@ async function loadTab(sheetId: string, tab: string): Promise<string[][]> {
 }
 
 let seasonCache: { at: number; n: number | null } | null = null;
-/** Current season number, read from the Contracts sheet's own title (e.g. "S27 RSC 3s Contracts"). null if unknown; never throws. */
-export async function sheetSeason(db: D1Database): Promise<number | null> {
-  if (seasonCache && Date.now() - seasonCache.at < (seasonCache.n === null ? 5 * 60 * 1000 : 60 * 60 * 1000)) return seasonCache.n;
+let seasonLookup: Promise<number | null> | null = null;
+async function lookupSeason(db: D1Database): Promise<number | null> {
   let n: number | null = null;
   try {
     const res = await fetch(`https://docs.google.com/spreadsheets/d/${encodeURIComponent(await getSheetId(db))}/htmlview`, { signal: AbortSignal.timeout(2500) });
@@ -78,8 +77,20 @@ export async function sheetSeason(db: D1Database): Promise<number | null> {
       if (m) n = Number(m[1]);
     }
   } catch { /* the label is optional */ }
-  seasonCache = { at: Date.now(), n };
-  return n;
+  seasonCache = { at: Date.now(), n: n ?? seasonCache?.n ?? null };
+  return seasonCache.n;
+}
+/** Current season number, read from the Contracts sheet's own title (e.g. "S27 RSC 3s Contracts"). null if unknown; never throws.
+ *  Waits at most 0.8s; a slower lookup finishes in the background (waitUntil) and fills the cache for the next request. */
+export async function sheetSeason(db: D1Database, waitUntil?: (p: Promise<unknown>) => void): Promise<number | null> {
+  const fresh = seasonCache && Date.now() - seasonCache.at < (seasonCache.n === null ? 5 * 60 * 1000 : 60 * 60 * 1000);
+  if (fresh) return seasonCache!.n;
+  if (!seasonLookup) {
+    seasonLookup = lookupSeason(db).finally(() => { seasonLookup = null; });
+    waitUntil?.(seasonLookup);
+  }
+  const stale = seasonCache?.n ?? null;
+  return Promise.race([seasonLookup, new Promise<number | null>((r) => setTimeout(() => r(stale), 800))]);
 }
 
 export function clearSheetCache(): void {

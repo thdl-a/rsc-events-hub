@@ -123,7 +123,7 @@ async function isPaused(db: D1Database, discordId: string): Promise<boolean> {
   return !!(await db.prepare("SELECT 1 FROM admins WHERE discord_id = ? AND paused_at IS NOT NULL").bind(discordId).first());
 }
 
-async function handleApi(req: Request, env: Env, url: URL): Promise<Response> {
+async function handleApi(req: Request, env: Env, url: URL, ctx?: ExecutionContext): Promise<Response> {
   // CSRF: state-changing requests must come from our own origin.
   if (req.method !== "GET" && req.method !== "HEAD") {
     const origin = req.headers.get("Origin");
@@ -135,7 +135,7 @@ async function handleApi(req: Request, env: Env, url: URL): Promise<Response> {
   // Server membership gate: with the check on, only members of the RSC Discord get past this point.
   // /api/me always answers, so the page can show the sign-in or join screen.
   const gs = await guildSettings(env.DB);
-  const season = url.pathname === "/api/me" && req.method === "GET" ? await sheetSeason(env.DB) : null; // current season, from the Contracts sheet title
+  const season = url.pathname === "/api/me" && req.method === "GET" ? await sheetSeason(env.DB, ctx ? (p) => ctx.waitUntil(p) : undefined) : null; // current season, from the Contracts sheet title
 
   // Maintenance mode: only staff get through (they need to be able to turn it off). Everyone else, signed in or not, gets a "back soon" answer.
   // /auth/* stays open so staff can sign in.
@@ -237,14 +237,14 @@ async function rateLimited(req: Request, env: Env, url: URL): Promise<Response |
 }
 
 export default {
-  async fetch(req: Request, env: Env): Promise<Response> {
+  async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
     if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/auth/")) {
       const blocked = await rateLimited(req, env, url);
       if (blocked) return blocked;
     }
     if (url.pathname.startsWith("/auth/")) return handleAuth(req, env, url);
-    if (url.pathname.startsWith("/api/")) return handleApi(req, env, url);
+    if (url.pathname.startsWith("/api/")) return handleApi(req, env, url, ctx);
     return env.ASSETS.fetch(req);
   },
 } satisfies ExportedHandler<Env>;

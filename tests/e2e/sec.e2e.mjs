@@ -63,7 +63,7 @@ ok(apiRes.headers.get("x-content-type-options") === "nosniff", "API responses se
 ok((await fetch(B + "/_headers")).status === 404, "the _headers file itself isn't served");
 const bad = await fetch(B + "/api/admin/tournament/status", { method: "POST", headers: { Cookie: H, "Content-Type": "application/json" }, body: "{}" });
 ok(bad.status === 403, "a POST without our Origin is refused (CSRF)");
-const forged = await fetch(B + "/api/admin/settings", { headers: { Cookie: H.replace(/.$/, (c) => (c === "A" ? "B" : "A")) } });
+const forged = await fetch(B + "/api/admin/settings", { headers: { Cookie: H.replace(/(.{8})(.)(.{8})$/, (m, a, c, b) => a + (c === "A" ? "B" : "A") + b) } });
 ok(forged.status === 401, "a tampered session cookie is rejected", forged.status);
 
 reset();
