@@ -61,6 +61,8 @@ Tests run on a throwaway database in `.test-state/` and a server on port 8788, w
 
 `scripts/backup.sh` exports the production database to a dated SQL file. Run it before any deploy that includes migrations. See the checklist.
 
+`scripts/backup-local.sh` (`npm run backup:local`) snapshots your local development database into `backups/local/`. It runs automatically before `npm run dev`, local migrations and `npm test`, and never deletes old snapshots.
+
 ## Deploying
 
 See [docs/deploy.md](docs/deploy.md).

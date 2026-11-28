@@ -13,6 +13,7 @@ ST="$ROOT/.test-state"
 PORT=8788
 WHAT="${1:-all}"
 cd "$ROOT"
+scripts/backup-local.sh || { echo "Local backup failed; not running tests."; exit 1; }
 d1() { npx wrangler d1 execute events --local --persist-to "$ST" --json --command "$1" 2>/dev/null; }
 
 seed() {

@@ -3,8 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
-    "db:migrate:local": "wrangler d1 migrations apply events --local",
+    "dev": "scripts/backup-local.sh && wrangler dev",
+    "db:migrate:local": "scripts/backup-local.sh && wrangler d1 migrations apply events --local",
+    "backup:local": "scripts/backup-local.sh",
     "db:migrate:remote": "wrangler d1 migrations apply events --remote",
     "typecheck": "tsc --noEmit",
     "fake": "node scripts/fake-players.mjs",
