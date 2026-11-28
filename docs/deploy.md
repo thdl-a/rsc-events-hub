@@ -4,6 +4,8 @@ Placeholders: `<WORKER_URL>` is the site's address. Never write real IDs, secret
 
 Deploys run from a developer machine that is logged in to Cloudflare (`npx wrangler login`). Nothing here runs by itself.
 
+**Deploy owner:** the site owner. Only the owner (logged in to the Cloudflare account) deploys, runs migrations and restores backups. No second person is set up yet; add one here when there is one.
+
 ## Every deploy
 
 Do this between events, never while one is running.
@@ -35,7 +37,7 @@ Do this between events, never while one is running.
    - run these with `npx wrangler d1 execute events --remote --command "..."`.
 6. `npx wrangler deploy`, then the smoke test above.
 7. In `wrangler.toml` the two `[[ratelimits]]` blocks need Cloudflare's rate limiting binding. If deploy rejects them on your plan, remove the blocks; the code works without them (nothing is limited).
-8. Test the server check with a second Discord account that is not in the RSC server: it should see the join page. Emergency off (everyone locked out by a wrong ID): `npx wrangler d1 execute events --remote --command "UPDATE settings SET discord_guild_home = NULL"`, then fix the ID and set it again.
+8. Test server membership with a second Discord account that is not in the RSC server: it should see the join page. Emergency off (everyone locked out by a wrong ID): `npx wrangler d1 execute events --remote --command "UPDATE settings SET discord_guild_home = NULL"`, then fix the ID and set it again.
 
 ## Rollback
 

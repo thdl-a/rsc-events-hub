@@ -36,18 +36,21 @@ let me = await call(L.session, "GET", "/api/me");
 ok(me.loggedIn && me.gate === "ok", "check off: gate ok", me);
 ok((await call(null, "GET", "/api/stats/meta")).status === 200, "check off: public stats still public");
 
-// ---------- no stored server ID: the check can't apply; the Admin tab says so ----------
+// ---------- no stored server ID: nothing to check (local dev); there is no setting for it ----------
 const headOld = mint(HEAD);
 let r = await call(headOld, "GET", "/api/admin/settings");
-ok(r.guild?.active === false, "no stored server ID: settings report the check as off", r.guild);
-ok((await call(headOld, "PUT", "/api/admin/settings", { guildOn: true, guildId: "222222222222222222" })).status === 200 && sql("SELECT discord_guild_home h FROM settings")[0].h === null, "there is no switch: a sent guildOn/guildId changes nothing");
+ok(r.status === 200 && !("guild" in r), "settings carry no server-check field", Object.keys(r));
+ok((await call(headOld, "PUT", "/api/admin/settings", { guildOn: false, guildId: "", guild: { active: false } })).status === 200 && sql("SELECT discord_guild_home h FROM settings")[0].h === null, "no way to set or change it through the API");
 ok((await call(mint(MEM), "PUT", "/api/admin/settings", { tierOrder: ["A"] })).status === 403, "committee members can't change settings");
 
 // ---------- a stored server ID means the check is always on ----------
 sql(`UPDATE settings SET discord_guild_home = '${G}'`);
 ok((await call(headOld, "GET", "/api/me")).gate === "recheck", "stored server ID: the check is on at once (old sessions must sign in again)");
-r = await call(mint(HEAD, { g: G, m: true }), "GET", "/api/admin/settings");
-ok(r.guild?.active === true, "stored server ID: settings report the check as on", r.guild);
+sql(`UPDATE settings SET discord_guild_home = '222222222222222222'`);
+r = await call(mint(HEAD, { g: "222222222222222222", m: true }), "PUT", "/api/admin/settings", { guildOn: false, guildId: "" });
+ok(r.status === 200, "...that call itself is accepted (the fields are just ignored)", r);
+ok(sql("SELECT discord_guild_home h FROM settings")[0].h === "222222222222222222", "a stored ID can't be cleared or changed through the API");
+sql(`UPDATE settings SET discord_guild_home = '${G}'`);
 L = await login(P1, "member");
 ok(L.askedScope === "identify guilds.members.read", "sign-in asks for the server permission", L);
 L = await login(HEAD, "member");

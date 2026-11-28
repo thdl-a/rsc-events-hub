@@ -1,4 +1,5 @@
 import { json, readBody } from "./http";
+import { guildSettings } from "./guild";
 import type { Session } from "./session";
 import { clearSheetCache, loadContracts, loadMms, SheetNotConfigured } from "./sheets";
 import { handleHistoryAdmin } from "./history";
@@ -98,12 +99,12 @@ function parseSheetId(input: string): string | null {
 }
 
 async function getSettings(db: D1Database) {
-  const s = await db.prepare("SELECT contracts_sheet_id, tier_order, discord_guild_home FROM settings WHERE id = 1")
-    .first<{ contracts_sheet_id: string | null; tier_order: string; discord_guild_home: string | null }>();
+  const s = await db.prepare("SELECT contracts_sheet_id, tier_order FROM settings WHERE id = 1")
+    .first<{ contracts_sheet_id: string | null; tier_order: string }>();
   let tierOrder: string[] = [];
   try { tierOrder = JSON.parse(s?.tier_order ?? "[]"); } catch { /* keep empty */ }
   const m = await db.prepare("SELECT maintenance_on AS on_, maintenance_message AS msg FROM settings WHERE id = 1").first<{ on_: number; msg: string | null }>();
-  return { sheetId: s?.contracts_sheet_id ?? "", tierOrder, maintenance: { on: !!m?.on_, message: m?.msg ?? "" }, guild: { active: !!s?.discord_guild_home } };
+  return { sheetId: s?.contracts_sheet_id ?? "", tierOrder, maintenance: { on: !!m?.on_, message: m?.msg ?? "" } };
 }
 
 /** Fetches both tabs and reports what was found, so admins can verify a new sheet ID. */
@@ -316,8 +317,7 @@ async function route(req: Request, db: D1Database, session: Session, role: Role,
 
   if (path === "/api/admin/admins" && req.method === "GET") {
     const { results } = await db.prepare("SELECT discord_id AS discordId, label, protected, role, paused_at AS pausedAt, last_seen AS lastSeen FROM admins ORDER BY role = 'member', rowid").all();
-    const g = (await getSettings(db)).guild;
-    return json({ admins: results, guildCheck: g.active });
+    return json({ admins: results, guildCheck: !!(await guildSettings(db)).active });
   }
 
   // Restore staff access that was paused because the person signed in while not in the RSC Discord (Heads only).

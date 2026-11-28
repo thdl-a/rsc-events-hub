@@ -5,7 +5,7 @@ A tournament site for RSC events, running on Cloudflare Workers with a D1 databa
 ## Guides
 
 - [Events Committee guide](docs/events-committee-guide.md): running an event.
-- [Head / Admin guide](docs/admin-guide.md): sheet, tiers, staff, seasons, maintenance mode, Discord server check.
+- [Head / Admin guide](docs/admin-guide.md): sheet, tiers, staff, seasons, maintenance mode, Discord server membership.
 - [Deploy and rollback checklist](docs/deploy.md)
 
 ## Stack

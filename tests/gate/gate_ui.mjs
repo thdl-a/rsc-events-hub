@@ -95,14 +95,9 @@ ok(!!(await pg.$(`[data-restore='${MEM}']`)) && !!(await pg.$(`[data-del='${MEM}
 ok(/Yes · /.test(tx), "In server: last confirmed date");
 await pg.click(`[data-restore='${MEM}']`); await wait(() => !document.querySelector("[data-restore]"));
 ok(!(await pg.$("[data-restore]")) && sql(`SELECT paused_at p FROM admins WHERE discord_id='${MEM}'`)[0].p === null, "Restore clears the pause");
-await adminTab("Admin"); await wait(() => document.body.innerText.includes("Discord server check"));
+await adminTab("Admin"); await wait(() => document.body.innerText.includes("Maintenance mode"));
 tx = await text();
-ok(tx.includes("Discord server check") && tx.includes("On. Only members") && !(await pg.$("#onGuild")) && !(await pg.$("#offGuild")) && !(await pg.$("#guildId")), "Admin tab: check shown as on, no switch and no server ID field", tx.slice(0, 500));
-sql("UPDATE settings SET discord_guild_home = NULL");
-await adminTab("Team"); await adminTab("Admin"); await wait(() => document.body.innerText.includes("Discord server check"));
-tx = await text();
-ok(tx.includes("isn't stored") && !(await pg.$("#onGuild")), "no stored ID: red banner explains, still no switch");
-sql(`UPDATE settings SET discord_guild_home = '${G}'`);
+ok(!/Discord server/i.test(tx) && !(await pg.$("#onGuild")) && !(await pg.$("#offGuild")) && !(await pg.$("#guildId")), "Admin tab: no Discord server check section, switch or field", tx.slice(0, 400));
 await adminTab("Team"); await wait(() => document.querySelector("#addAdmin"));
 ok((await text()).includes("In server"), "Team tab: In server column (check always on)");
 ok(errs.length === 0, "no page errors", errs);
