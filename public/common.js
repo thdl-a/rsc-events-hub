@@ -128,7 +128,9 @@ function renderHeader(me, page) {
   if (me?.loggedIn && me.online) parts.push(`<span class="online" title="${esc(me.online.names ? "Online now: " + me.online.names.join(", ") : "Signed in and active in the last 5 minutes")}"><i></i>${me.online.count} online</span>`);
   if (me?.loggedIn) parts.push(`<span class="who"><span class="who-label">Signed in as </span><b>${esc(me.username ?? "")}</b></span>`);
   parts.push(`<button id="themeBtn" title="Theme">Theme: Auto</button>`);
-  parts.push(me?.loggedIn ? `<button id="logoutBtn">Sign out</button>` : `<a class="hbtn primary" href="/auth/login">Sign in with Discord</a>`);
+  // Pages that show the sign-in card (home, or any page while the server check blocks the visitor) have their own button, so the header one is left out there.
+  if (me?.loggedIn) parts.push(`<button id="logoutBtn">Sign out</button>`);
+  else if (page !== "home" && !me?.gate) parts.push(`<a class="hbtn primary" href="/auth/login">Sign in with Discord</a>`);
   parts.push(`</span>`);
   meta.innerHTML = parts.join("");
   const h1a = document.querySelector("header h1 a");
