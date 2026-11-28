@@ -249,6 +249,6 @@ header h1 .sub:not(:empty)::before{content:"•";margin:0 8px 0 8px;opacity:1;fo
 /* ---------- header logo + season tag ---------- */
 header h1{display:flex;align-items:center;gap:8px}
 header h1 a{display:inline-flex;align-items:center;gap:9px}
-header h1 .logo{height:36px;width:36px;object-fit:contain;flex:none;background:#f4f4f1;border-radius:10px}
+header h1 .logo{height:40px;width:40px;object-fit:contain;flex:none;margin:-3px 0}
 header h1 .season{font-size:12px;font-weight:700;letter-spacing:.3px;color:var(--onAccent);background:var(--accent);border-radius:999px;padding:2px 9px}
 header{padding-top:7px;padding-bottom:7px}
