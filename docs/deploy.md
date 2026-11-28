@@ -31,11 +31,11 @@ Do this between events, never while one is running.
    - the Contracts sheet ID: `UPDATE settings SET contracts_sheet_id = '<CONTRACTS_SHEET_ID>' WHERE id = 1`
    - the tier order (JSON array, highest first) in `settings.tier_order`
    - at least one head admin in `admins` (role `head`, `protected = 1`)
-   - the RSC Discord server ID (fixed, used by the server check): `UPDATE settings SET discord_guild_home = '<RSC_SERVER_ID>' WHERE id = 1`
+   - the RSC Discord server ID: `UPDATE settings SET discord_guild_home = '<RSC_SERVER_ID>' WHERE id = 1`. **Required:** once stored, only RSC Discord members can sign in (there is no switch); if it is missing the site is open to anyone with a Discord account.
    - run these with `npx wrangler d1 execute events --remote --command "..."`.
 6. `npx wrangler deploy`, then the smoke test above.
 7. In `wrangler.toml` the two `[[ratelimits]]` blocks need Cloudflare's rate limiting binding. If deploy rejects them on your plan, remove the blocks; the code works without them (nothing is limited).
-8. Optional: turn on the Discord server check (see the Head / Admin guide) after testing with a second account.
+8. Test the server check with a second Discord account that is not in the RSC server: it should see the join page. Emergency off (everyone locked out by a wrong ID): `npx wrangler d1 execute events --remote --command "UPDATE settings SET discord_guild_home = NULL"`, then fix the ID and set it again.
 
 ## Rollback
 

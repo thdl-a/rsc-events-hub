@@ -49,8 +49,8 @@ async function handleAuth(req: Request, env: Env, url: URL): Promise<Response> {
       client_id: env.DISCORD_CLIENT_ID,
       redirect_uri: redirectUri,
       response_type: "code",
-      // Server membership needs one extra permission, asked for only while the check is on (or waiting to be confirmed).
-      scope: gs.active || gs.pending ? "identify guilds.members.read" : "identify",
+      // Server membership needs one extra permission, asked for whenever the RSC server ID is stored.
+      scope: gs.active ? "identify guilds.members.read" : "identify",
       state,
       // Skip Discord's screen when the user already approved these permissions; ask again after a consent error.
       prompt: consent ? "consent" : "none",
@@ -98,36 +98,18 @@ async function handleAuth(req: Request, env: Env, url: URL): Promise<Response> {
     const username = me.global_name || me.username;
     const gs = await guildSettings(env.DB);
     const hasScope = scope.split(" ").includes("guilds.members.read");
-    let notice = "";
-
-    // A Head confirms a newly saved server ID by signing in as a member of it; only then does the check turn on.
-    // They must still be an active Head (not removed, demoted or paused since saving it).
-    let confirmed: "member" | undefined;
-    if (gs.pending && gs.pendingBy === me.id && hasScope && (await getRole(env.DB, me.id)) === "head") {
-      const r = await checkMembership(access_token, gs.pending, api);
-      if (r === "member") {
-        confirmed = r;
-        await env.DB.batch([
-          env.DB.prepare("UPDATE settings SET discord_guild_id = discord_guild_pending, discord_guild_pending = NULL, discord_guild_pending_by = NULL WHERE id = 1"),
-          env.DB.prepare("INSERT INTO audit_log (discord_id, name, role, action, detail) VALUES (?, ?, 'head', 'Turned on the Discord server check', NULL)").bind(me.id, username),
-        ]);
-        gs.active = gs.pending;
-        notice = "guild_on";
-      } else if (r === "not_member") notice = "guild_not_member";
-      else notice = "guild_check_failed";
-    }
 
     let member: boolean | undefined;
     if (gs.active) {
-      // The check is on: no membership answer, no session. Discord being slow or down never counts as "not a member".
+      // Membership is always required: no membership answer, no session. Discord being slow or down never counts as "not a member".
       if (!hasScope) return redirect(state.endsWith(".c") ? "/?error=auth_failed" : "/auth/login?consent=1", [clearStateCookie(secure)]);
-      const r = confirmed ?? (await checkMembership(access_token, gs.active, api));
+      const r = await checkMembership(access_token, gs.active, api);
       if (r === "error") return redirect("/?error=discord_check", [clearStateCookie(secure)]);
       member = r === "member";
       await syncStaff(env.DB, me.id, username, member);
     }
     const cookie = await sessionCookie({ discordId: me.id, username, ...(gs.active ? { g: gs.active, m: member } : {}) }, env.SESSION_SECRET, secure);
-    return redirect(notice ? `/?notice=${notice}` : "/", [cookie, clearStateCookie(secure)]);
+    return redirect("/", [cookie, clearStateCookie(secure)]);
   }
 
   if (url.pathname === "/auth/logout" && req.method === "POST") {

@@ -7,14 +7,15 @@ import type { Session } from "./session";
 export const JOIN_URL = "https://discord.gg/rsc";
 export const DISCORD_API = "https://discord.com";
 
-export interface GuildSettings { active: string | null; pending: string | null; pendingBy: string | null; maintenance: boolean; maintenanceMessage: string | null }
+/** `active` is the RSC server ID stored in the database. When it is set, only members of that server can use the site (there is no on/off switch). */
+export interface GuildSettings { active: string | null; maintenance: boolean; maintenanceMessage: string | null }
 
 export const MAINTENANCE_DEFAULT = "The events site is down for maintenance. Please check back soon.";
 
 export async function guildSettings(db: D1Database): Promise<GuildSettings> {
-  const r = await db.prepare("SELECT discord_guild_id AS a, discord_guild_pending AS p, discord_guild_pending_by AS b, maintenance_on AS m, maintenance_message AS mm FROM settings WHERE id = 1")
-    .first<{ a: string | null; p: string | null; b: string | null; m: number | null; mm: string | null }>();
-  return { active: r?.a || null, pending: r?.p || null, pendingBy: r?.b || null, maintenance: !!r?.m, maintenanceMessage: r?.mm || null };
+  const r = await db.prepare("SELECT discord_guild_home AS a, maintenance_on AS m, maintenance_message AS mm FROM settings WHERE id = 1")
+    .first<{ a: string | null; m: number | null; mm: string | null }>();
+  return { active: r?.a || null, maintenance: !!r?.m, maintenanceMessage: r?.mm || null };
 }
 
 export type Membership = "member" | "not_member" | "error";

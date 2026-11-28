@@ -24,7 +24,7 @@ Members cannot score a series they play in, change the roster of a team they are
 - **History:** seasons, leaderboard points and past events.
 - **Players:** MMR overrides and manual account links.
 - **Team:** staff list and roles.
-- **Admin:** the Contracts sheet, the tier order, divisions, maintenance mode and the Discord server check. This is the tab to update at the start of each season.
+- **Admin:** the Contracts sheet, the tier order, divisions, maintenance mode and the status of the Discord server check. This is the tab to update at the start of each season.
 - **Audit log:** a record of every change made on the Admin page.
 
 ## Start of a season checklist
@@ -64,17 +64,13 @@ The person deploying can also force maintenance mode on from the deployment itse
 
 ## Discord server check (Admin tab)
 
-When the server check is on, only members of the RSC Discord can use the site. Everyone else sees a page asking them to join the RSC Discord, with a link to the demo. It is off by default.
+Only members of the RSC Discord can use the site. Everyone else sees a page asking them to join the RSC Discord, with a link to the demo. This is always on and has no switch: the Admin tab just shows its status, which should say On.
 
-1. On the Admin tab, under Discord server check, press Turn on. The status says Turning on.
-2. Sign out, sign in again and approve the extra permission Discord asks for. When Discord confirms you are in the RSC Discord, the check turns on. Because of this step, nobody can be locked out by mistake.
-3. Everyone else signs in again once and approves the same permission.
-
-Turning the check off works at once. If Discord is slow or down, nobody is treated as a non-member: sign-in asks them to try again.
+Everyone signs in again once after the check was set up and approves the extra permission Discord asks for. If Discord is slow or down, nobody is treated as a non-member: sign-in asks them to try again.
 
 Staff who sign in while not in the RSC Discord are paused, not deleted, and the pause is recorded in the audit log. The Team tab shows them as Paused: not in server since a date, with Restore and Remove buttons. Protected admins and the last active Events Committee Head or RSC Admin are never paused.
 
-There is no server ID to type: it is stored once when the site is set up. If the tab says it isn't set up yet, ask whoever deploys the site.
+There is no server ID to type: it is stored once when the site is set up. If the Admin tab says the check is off, the ID is missing: ask whoever deploys the site.
 
 ## Player fixes (Players tab)
 
@@ -97,7 +93,7 @@ To add someone: enter their Discord ID and a name, choose a role, and press Add.
 
 Two safety rules: the last Events Committee Head or RSC Admin cannot be demoted or removed, and a person marked protected cannot be demoted or removed from the site.
 
-When the Discord server check is on, the Team tab also has an In server column, and staff who signed in while not in the RSC Discord are marked Paused. See Discord server check (Admin tab).
+The Team tab has an In server column, and staff who signed in while not in the RSC Discord are marked Paused. See Discord server check (Admin tab).
 
 The header shows how many signed-in people were active in the last 5 minutes. Hover over the number to see their names (Events Committee Heads and RSC Admins only).
 

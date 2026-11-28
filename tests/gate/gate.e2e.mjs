@@ -23,7 +23,7 @@ async function login(id, mem, { scope, name, error, keepConsent } = {}) {
   return { askedScope: loc.searchParams.get("scope"), prompt: loc.searchParams.get("prompt"), to: cr.headers.get("location"), session: sess };
 }
 const HEAD = "998000000000000001", H2 = "998000000000000002", MEM = "998000000000000003", PROT = "998000000000000004", P1 = "993000000000000901";
-sql(`DELETE FROM audit_log; UPDATE settings SET discord_guild_id = NULL, discord_guild_pending = NULL, discord_guild_pending_by = NULL, discord_guild_home = NULL;
+sql(`DELETE FROM audit_log; UPDATE settings SET discord_guild_home = NULL;
   DELETE FROM admins WHERE discord_id != '${HEAD}'; UPDATE admins SET protected = 0, paused_at = NULL, last_seen = NULL, role = 'head';
   INSERT INTO admins (discord_id, label, role) VALUES ('${H2}','h2','head'), ('${MEM}','mem','member');
   INSERT INTO admins (discord_id, label, role, protected) VALUES ('${PROT}','prot','head',1)`);
@@ -36,32 +36,23 @@ let me = await call(L.session, "GET", "/api/me");
 ok(me.loggedIn && me.gate === "ok", "check off: gate ok", me);
 ok((await call(null, "GET", "/api/stats/meta")).status === 200, "check off: public stats still public");
 
-// ---------- turning it on: pending until the head who pressed it confirms ----------
+// ---------- no stored server ID: the check can't apply; the Admin tab says so ----------
 const headOld = mint(HEAD);
-let r = await call(headOld, "PUT", "/api/admin/settings", { guildOn: true });
-ok(r.status === 400 && /isn't set up yet/.test(r.error ?? ""), "no stored server ID: can't turn on", r);
-ok((await call(headOld, "GET", "/api/admin/settings")).guild?.configured === false, "settings report the ID isn't set up");
+let r = await call(headOld, "GET", "/api/admin/settings");
+ok(r.guild?.active === false, "no stored server ID: settings report the check as off", r.guild);
+ok((await call(headOld, "PUT", "/api/admin/settings", { guildOn: true, guildId: "222222222222222222" })).status === 200 && sql("SELECT discord_guild_home h FROM settings")[0].h === null, "there is no switch: a sent guildOn/guildId changes nothing");
+ok((await call(mint(MEM), "PUT", "/api/admin/settings", { tierOrder: ["A"] })).status === 403, "committee members can't change settings");
+
+// ---------- a stored server ID means the check is always on ----------
 sql(`UPDATE settings SET discord_guild_home = '${G}'`);
-r = await call(mint(MEM), "PUT", "/api/admin/settings", { guildOn: true });
-ok(r.status === 403, "committee members can't change the server check", r);
-r = await call(headOld, "PUT", "/api/admin/settings", { guildOn: true, guildId: "222222222222222222" });
-ok(r.status === 200 && r.guild.pending === G && r.guild.active === null && r.guild.configured === true, "turned on: the stored ID is pending, not active (a sent ID is ignored)", r.guild);
-ok((await call(L.session, "GET", "/api/me")).gate === "ok", "pending: nobody is locked out");
+ok((await call(headOld, "GET", "/api/me")).gate === "recheck", "stored server ID: the check is on at once (old sessions must sign in again)");
+r = await call(mint(HEAD, { g: G, m: true }), "GET", "/api/admin/settings");
+ok(r.guild?.active === true, "stored server ID: settings report the check as on", r.guild);
 L = await login(P1, "member");
-ok(L.askedScope === "identify guilds.members.read", "pending: sign-in now asks for the server permission", L);
-ok(sql("SELECT discord_guild_id a FROM settings")[0].a === null, "pending: another user's sign-in doesn't turn it on");
-L = await login(HEAD, "not");
-ok(L.to === "/?notice=guild_not_member" && sql("SELECT discord_guild_id a FROM settings")[0].a === null, "pending: saver not in that server → stays off", L);
-L = await login(HEAD, "error");
-ok(L.to === "/?notice=guild_check_failed" && sql("SELECT discord_guild_id a FROM settings")[0].a === null, "pending: Discord error → stays off", L);
-sql(`UPDATE admins SET role = 'member' WHERE discord_id = '${HEAD}'`);
+ok(L.askedScope === "identify guilds.members.read", "sign-in asks for the server permission", L);
 L = await login(HEAD, "member");
-ok(L.to === "/" && sql("SELECT discord_guild_id a FROM settings")[0].a === null, "saver no longer a head → can't turn it on", L);
-sql(`UPDATE admins SET role = 'head' WHERE discord_id = '${HEAD}'`);
-L = await login(HEAD, "member");
-ok(L.to === "/?notice=guild_on" && sql("SELECT discord_guild_id a FROM settings")[0].a === G, "saver confirmed as a member → check turns on", L);
 const head = L.session;
-ok((await call(head, "GET", "/api/admin/settings")).status === 200, "the head who turned it on keeps working");
+ok((await call(head, "GET", "/api/admin/settings")).status === 200, "a head who is in the server keeps working");
 
 // ---------- check on ----------
 me = await call(null, "GET", "/api/me");
@@ -143,16 +134,14 @@ ok(r.status === 200, "head removes a paused head", r);
 r = await call(head, "POST", "/api/admin/admins", { discordId: MEM, role: "head" });
 ok(r.status === 200, "role change still works");
 
-// ---------- turning it off ----------
+// ---------- emergency off: clearing the stored ID (a database command, not a page button) ----------
 const guest = (await login(P1, "not")).session;
-r = await call(head, "PUT", "/api/admin/settings", { guildOn: false });
-ok(r.status === 200 && r.guild.active === null && r.guild.pending === null, "head turns the check off", r.guild);
-ok((await call(guest, "GET", "/api/me")).gate === "ok" && (await call(null, "GET", "/api/stats/meta")).status === 200, "off again: everyone back in, stats public");
+sql("UPDATE settings SET discord_guild_home = NULL");
+ok((await call(guest, "GET", "/api/me")).gate === "ok" && (await call(null, "GET", "/api/stats/meta")).status === 200, "ID cleared: everyone back in, stats public");
 L = await login(P1, "not");
-ok(L.askedScope === "identify" && !!L.session, "off: only identify asked again", L);
-const au = await call(head, "GET", "/api/admin/audit");
-ok(au.entries?.some((e) => e.action === "Turned off the Discord server check") && au.entries.some((e) => e.action === "Turned on the Discord server check"), "on/off are in the audit log");
+ok(L.askedScope === "identify" && !!L.session, "ID cleared: only identify asked again", L);
+sql(`UPDATE settings SET discord_guild_home = '${G}'`);
 
-sql(`DELETE FROM admins WHERE discord_id != '${HEAD}'; UPDATE admins SET paused_at = NULL, last_seen = NULL; UPDATE settings SET discord_guild_id = NULL, discord_guild_pending = NULL, discord_guild_pending_by = NULL, discord_guild_home = NULL`);
+sql(`DELETE FROM admins WHERE discord_id != '${HEAD}'; UPDATE admins SET paused_at = NULL, last_seen = NULL; UPDATE settings SET discord_guild_home = NULL`);
 console.log(fails ? `${fails} FAILED` : "ALL PASSED"); process.exit(fails ? 1 : 0);
 

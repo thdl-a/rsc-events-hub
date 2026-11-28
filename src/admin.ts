@@ -77,7 +77,7 @@ async function describe(db: D1Database, method: string, path: string, b: Record<
   if (path === "/api/admin/admins" && method === "POST") return { action: "Added or changed staff", detail: `${x.discordId} as ${x.role === "member" ? ROLE_LABEL.member : ROLE_LABEL.head}` };
   if ((m = path.match(/^\/api\/admin\/admins\/(\d+)\/restore$/))) return { action: "Restored paused staff access", detail: m[1] };
   if ((m = path.match(/^\/api\/admin\/admins\/(\d+)$/))) return { action: "Removed staff", detail: m[1] };
-  if (path === "/api/admin/settings") return { action: x.maintenance !== undefined ? ((x.maintenance as { on?: boolean }).on ? "Turned maintenance mode on" : "Turned maintenance mode off") : x.guildOn !== undefined ? (x.guildOn ? "Turned on the Discord server check (waits for sign-in to confirm)" : "Turned off the Discord server check") : x.sheetId !== undefined ? "Changed the Contracts sheet" : "Changed the tier order", detail: null };
+  if (path === "/api/admin/settings") return { action: x.maintenance !== undefined ? ((x.maintenance as { on?: boolean }).on ? "Turned maintenance mode on" : "Turned maintenance mode off") : x.sheetId !== undefined ? "Changed the Contracts sheet" : "Changed the tier order", detail: null };
   if (path === "/api/admin/points") return { action: "Changed leaderboard points", detail: null };
   if (path.startsWith("/api/admin/seasons")) return { action: "Changed seasons", detail: method };
   if ((m = path.match(/^\/api\/admin\/events\/(\d+)$/))) {
@@ -98,12 +98,12 @@ function parseSheetId(input: string): string | null {
 }
 
 async function getSettings(db: D1Database) {
-  const s = await db.prepare("SELECT contracts_sheet_id, tier_order, discord_guild_id, discord_guild_pending, discord_guild_pending_by, discord_guild_home FROM settings WHERE id = 1")
-    .first<{ contracts_sheet_id: string | null; tier_order: string; discord_guild_id: string | null; discord_guild_pending: string | null; discord_guild_pending_by: string | null; discord_guild_home: string | null }>();
+  const s = await db.prepare("SELECT contracts_sheet_id, tier_order, discord_guild_home FROM settings WHERE id = 1")
+    .first<{ contracts_sheet_id: string | null; tier_order: string; discord_guild_home: string | null }>();
   let tierOrder: string[] = [];
   try { tierOrder = JSON.parse(s?.tier_order ?? "[]"); } catch { /* keep empty */ }
   const m = await db.prepare("SELECT maintenance_on AS on_, maintenance_message AS msg FROM settings WHERE id = 1").first<{ on_: number; msg: string | null }>();
-  return { sheetId: s?.contracts_sheet_id ?? "", tierOrder, maintenance: { on: !!m?.on_, message: m?.msg ?? "" }, guild: { active: s?.discord_guild_id ?? null, pending: s?.discord_guild_pending ?? null, pendingBy: s?.discord_guild_pending_by ?? null, configured: !!s?.discord_guild_home } };
+  return { sheetId: s?.contracts_sheet_id ?? "", tierOrder, maintenance: { on: !!m?.on_, message: m?.msg ?? "" }, guild: { active: !!s?.discord_guild_home } };
 }
 
 /** Fetches both tabs and reports what was found, so admins can verify a new sheet ID. */
@@ -213,23 +213,11 @@ async function route(req: Request, db: D1Database, session: Session, role: Role,
   }
 
   if (path === "/api/admin/settings" && req.method === "PUT") {
-    const body = await readBody<{ sheetId?: string; tierOrder?: string[]; guildOn?: boolean; maintenance?: { on?: boolean; message?: string } }>(req);
+    const body = await readBody<{ sheetId?: string; tierOrder?: string[]; maintenance?: { on?: boolean; message?: string } }>(req);
     if (!body) return json({ error: "Invalid JSON" }, 400);
     if (body.maintenance !== undefined) {
       const msg = String(body.maintenance.message ?? "").trim().slice(0, 300);
       await db.prepare("UPDATE settings SET maintenance_on = ?, maintenance_message = ? WHERE id = 1").bind(body.maintenance.on ? 1 : 0, msg || null).run();
-    }
-    if (body.guildOn !== undefined) {
-      // The RSC server ID is stored once (discord_guild_home, set at deploy). Turning the check off is immediate.
-      // Turning it on waits until the Head who pressed it signs in again and Discord confirms they're in the server,
-      // so a wrong stored ID can't lock everyone out.
-      if (!body.guildOn) await db.prepare("UPDATE settings SET discord_guild_id = NULL, discord_guild_pending = NULL, discord_guild_pending_by = NULL WHERE id = 1").run();
-      else {
-        const cur = await db.prepare("SELECT discord_guild_id AS a, discord_guild_home AS h FROM settings WHERE id = 1").first<{ a: string | null; h: string | null }>();
-        if (!cur?.h || !/^\d{17,20}$/.test(cur.h)) return json({ error: "The RSC server ID isn't set up yet. It's set once by whoever deploys the site (see docs/deploy.md)." }, 400);
-        if (cur.a === cur.h) await db.prepare("UPDATE settings SET discord_guild_pending = NULL, discord_guild_pending_by = NULL WHERE id = 1").run();
-        else await db.prepare("UPDATE settings SET discord_guild_pending = ?, discord_guild_pending_by = ? WHERE id = 1").bind(cur.h, session.discordId).run();
-      }
     }
     if (body.sheetId !== undefined) {
       const id = parseSheetId(body.sheetId);
@@ -329,7 +317,7 @@ async function route(req: Request, db: D1Database, session: Session, role: Role,
   if (path === "/api/admin/admins" && req.method === "GET") {
     const { results } = await db.prepare("SELECT discord_id AS discordId, label, protected, role, paused_at AS pausedAt, last_seen AS lastSeen FROM admins ORDER BY role = 'member', rowid").all();
     const g = (await getSettings(db)).guild;
-    return json({ admins: results, guildCheck: !!g.active });
+    return json({ admins: results, guildCheck: g.active });
   }
 
   // Restore staff access that was paused because the person signed in while not in the RSC Discord (Heads only).

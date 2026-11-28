@@ -17,7 +17,7 @@ First release candidate.
 
 ### Administration
 - Contracts sheet, tier order, MMR overrides, manual account links, staff roles (Head/Admin and Member), audit log.
-- Maintenance mode (site offline for non-staff), optional Discord server check, presence counter.
+- Maintenance mode (site offline for non-staff), always-on Discord server check (members of the RSC Discord only), presence counter.
 - Read-only demo with sample data.
 
 ### Security
