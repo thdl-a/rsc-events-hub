@@ -66,3 +66,7 @@ Tests run on a throwaway database in `.test-state/` and a server on port 8788, w
 ## Deploying
 
 See [docs/deploy.md](docs/deploy.md).
+
+## License
+
+The code and documentation are released under the [MIT License](LICENSE). The RSC name and the RSC logo are not part of that license; see [NOTICE.md](NOTICE.md) for that and for third-party material.
