@@ -149,6 +149,8 @@ The demo (Try the demo on the sign-in page) shows the real pages with made-up sa
 
 The Audit log tab (Events Committee Heads and RSC Admins only) lists every change made on the Admin page: who did it, their role, when, and what. It shows the newest first, 100 at a time, with a Load older button. Entries from test events start with [TEST]. Blocked actions are not recorded.
 
+The Role column shows Admin (an Events Committee Head or RSC Admin) or Member. An Admin can press **Clear log** to delete every entry. It asks for confirmation first, can't be undone, and leaves one entry saying who cleared it and how many entries were deleted.
+
 ## Sensible habits
 
 - Run a test event before an event with a new format or team size.

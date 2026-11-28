@@ -356,12 +356,13 @@ function teamTab(admins, guildCheck) {
 }
 
 function auditTab(rows) {
-  return `<div class="box"><h3>Audit log</h3>
+  return `<div class="box"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Audit log</h3>${rows.length ? `<button class="danger" id="clearAudit">Clear log</button>` : ""}</div>
+    <div class="banner" id="auditMsg"></div>
     ${rows.length ? `<div class="scroll"><table><thead><tr><th>When</th><th>Who</th><th>Role</th><th>Action</th><th>Detail</th></tr></thead><tbody id="auditBody">${auditRows(rows)}</tbody></table></div>
     ${rows.length >= 100 ? `<div class="row" style="margin-top:8px"><button id="moreAudit" data-before="${rows[rows.length - 1].id}">Load older</button></div>` : ""}` : `<p class="muted">Nothing recorded yet.</p>`}
     <p class="note">Every change made from the admin page is recorded: results, settings, status changes, clears and staff changes.</p></div>`;
 }
-const auditRows = (rows) => rows.map((r) => `<tr><td class="muted">${new Date(r.at.replace(" ", "T") + "Z").toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</td><td>${esc(r.name ?? r.discordId)}</td><td class="muted">${r.role === "head" ? "Head" : "Member"}</td><td>${esc(r.action)}</td><td>${esc(r.detail ?? "")}</td></tr>`).join("");
+const auditRows = (rows) => rows.map((r) => `<tr><td class="muted">${new Date(r.at.replace(" ", "T") + "Z").toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</td><td>${esc(r.name ?? r.discordId)}</td><td class="muted">${r.role === "head" ? "Admin" : "Member"}</td><td>${esc(r.action)}</td><td>${esc(r.detail ?? "")}</td></tr>`).join("");
 
 let lastStatus = null;
 async function load() {
@@ -642,6 +643,10 @@ async function load() {
     const a = admins.find((x) => x.discordId === s.dataset.role);
     try { await api("/api/admin/admins", "POST", { discordId: a.discordId, label: a.label, role: s.value }); } catch (e) { s.value = a.role; throw e; }
   }, "Role changed.")));
+  on("clearAudit", guard("auditMsg", async () => {
+    if (!confirm("Clear the whole audit log? Every entry is deleted and can't be brought back. A new entry will record that you cleared it.")) throw new Error("Cancelled.");
+    await api("/api/admin/audit", "DELETE");
+  }, "Audit log cleared."));
   on("moreAudit", async (ev) => {
     const b = ev.currentTarget, r = await api(`/api/admin/audit?before=${b.dataset.before}`);
     $("auditBody").insertAdjacentHTML("beforeend", auditRows(r.entries));

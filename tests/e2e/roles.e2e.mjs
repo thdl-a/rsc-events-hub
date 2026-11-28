@@ -190,6 +190,13 @@ ok(log.entries.every((e) => e.at && e.discordId), "every entry has time and acto
 const n0 = log.entries.length;
 await deny(M, "POST", "/api/admin/seasons", { number: 41 }, "denied action");
 ok((await call(A, "GET", "/api/admin/audit")).entries.length === n0, "denied actions aren't logged");
+// clearing the log: Admins only, leaves one entry saying who cleared it
+await deny(M, "DELETE", "/api/admin/audit", null, "member: can't clear the audit log");
+ok((await call(A, "GET", "/api/admin/audit")).entries.length === n0, "...and the log is untouched");
+r = await call(A, "DELETE", "/api/admin/audit");
+ok(r.ok && r.cleared === n0, "admin clears the audit log", r);
+{ const e = (await call(A, "GET", "/api/admin/audit")).entries;
+  ok(e.length === 1 && e[0].action === "Cleared the audit log" && e[0].role === "head" && e[0].detail === `${n0} entries deleted`, "one entry left: who cleared it and how many", e); }
 
 // ===== staff management rules =====
 ok((await call(A, "POST", "/api/admin/admins", { discordId: MEMBER2, role: "head" })).ok, "head promotes a member");

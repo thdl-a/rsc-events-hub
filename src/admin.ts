@@ -192,7 +192,7 @@ export async function handleAdmin(req: Request, db: D1Database, session: Session
   // Read before routing: clearing a test event removes the tournament row.
   const isTest = req.method !== "GET" && !!(await db.prepare("SELECT 1 FROM tournament WHERE json_extract(config, '$.test') = 1").first());
   const res = await route(req, db, session, role, path);
-  if (req.method !== "GET" && res.status < 400) {
+  if (req.method !== "GET" && res.status < 400 && !(path === "/api/admin/audit" && req.method === "DELETE")) { // clearing writes its own entry
     try {
       const d = await describe(db, req.method, path, body);
       await db.prepare("INSERT INTO audit_log (discord_id, name, role, action, detail) VALUES (?, ?, ?, ?, ?)").bind(session.discordId, session.username, role, (isTest ? "[TEST] " : "") + d.action, d.detail).run();
@@ -207,6 +207,16 @@ async function route(req: Request, db: D1Database, session: Session, role: Role,
     const before = Number(new URL(req.url).searchParams.get("before")) || Number.MAX_SAFE_INTEGER;
     const { results } = await db.prepare("SELECT id, at, discord_id AS discordId, name, role, action, detail FROM audit_log WHERE id < ? ORDER BY id DESC LIMIT 100").bind(before).all();
     return json({ entries: results });
+  }
+  if (path === "/api/admin/audit" && req.method === "DELETE") {
+    if (role !== "head") return json({ error: "Only an Admin / Committee Head can do that." }, 403);
+    const n = (await db.prepare("SELECT COUNT(*) AS n FROM audit_log").first<{ n: number }>())?.n ?? 0;
+    // Delete and record who did it in one batch, so the log is never left without that entry.
+    await db.batch([
+      db.prepare("DELETE FROM audit_log"),
+      db.prepare("INSERT INTO audit_log (discord_id, name, role, action, detail) VALUES (?, ?, ?, 'Cleared the audit log', ?)").bind(session.discordId, session.username, role, `${n} ${n === 1 ? "entry" : "entries"} deleted`),
+    ]);
+    return json({ ok: true, cleared: n });
   }
 
   if (path === "/api/admin/settings" && req.method === "GET") {
