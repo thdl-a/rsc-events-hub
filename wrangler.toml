@@ -12,7 +12,7 @@ run_worker_first = ["/api/*", "/auth/*"]
 binding = "DB"
 database_name = "events"
 # Placeholder. Real ID is set at deploy time (not committed).
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "2a249e11-cdfb-4e3d-8637-2d7e57960cfd"
 migrations_dir = "migrations"
 
 # Per-IP rate limits (Cloudflare Workers rate limiting). Counted per Cloudflare location, so they're approximate.
