@@ -2,6 +2,14 @@
 
 A tournament site for RSC events, running on Cloudflare Workers with a D1 database. Players sign in with Discord and sign up; the Events Committee runs events (solo, team and mixed signups; single and double elimination, groups and Swiss formats); results feed seasons, leaderboards and stats. A demo with made-up data is built in.
 
+## Screenshots
+
+Both are from the built-in demo, which uses made-up players.
+
+![Tournament page: event details, a player's own series and a single-elimination bracket](docs/screenshots/demo-tournament.png)
+
+![Stats page: season leaderboard with filters](docs/screenshots/demo-stats.png)
+
 ## Guides
 
 - [Events Committee guide](docs/events-committee-guide.md): running an event.
