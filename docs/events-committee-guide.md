@@ -155,4 +155,4 @@ Use a test event to try different formats and team sizes before a real night. Yo
 - **You need to reopen a finished event:** ask an Events Committee Head or an RSC Admin. This deletes its results and history.
 - **An error message appears:** read it. It usually says what to fix. If it does not, tell an Events Committee Head or an RSC Admin what you were doing.
 
-Every change you make on the Admin page is recorded with your name, so mistakes are easy to trace and fix. If the site says it is down for maintenance, staff can still sign in; everyone else waits until an Events Committee Head or an RSC Admin turns it off.
+Every change you make on the Admin page is recorded with your name, so mistakes are easy to trace and fix. If the site says it is down for maintenance, staff can still sign in; everyone else waits until an Events Committee Head or an RSC Admin turns it off. If you see "Too many requests", wait a minute and try again: the site slows down anyone who sends a lot of requests at once.
