@@ -176,7 +176,7 @@ export async function checkPlayers(db: D1Database, cfg: Config, ids: string[], s
   return null;
 }
 
-function validateConfig(input: Partial<Config>, order: string[]): { cfg: Config } | { error: string } {
+export function validateConfig(input: Partial<Config>, order: string[]): { cfg: Config } | { error: string } {
   const c: Config = { ...DEFAULT_CONFIG, ...input, bestOf: { ...DEFAULT_CONFIG.bestOf, ...input.bestOf } };
   c.description = String(c.description ?? "").slice(0, 2000);
   if (!["single", "double", "groups"].includes(c.format)) return { error: "Invalid format." };

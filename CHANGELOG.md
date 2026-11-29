@@ -7,6 +7,11 @@ First release candidate.
 ### Player home
 - When no event is running, the home page shows the last event's champions, your own season card (rank, points, events, best finish), the season top 5 with the all-time title leader, and a short "How events work" guide.
 
+### Upcoming events
+- Events tab: staff add upcoming events (title, summary, details, start, signups open/close, optional Discord link). Players see them on the home page with a live countdown; click for the details.
+- Announce to Discord through a webhook (no bot): posts an embed with the events-role ping and time-zone-aware timestamps, and keeps the post updated when the event is edited. Or Copy for Discord to paste by hand.
+- Start event turns an upcoming event into the tournament draft.
+
 ### Events
 - Solo, team and mixed signups; 1v1 to team sizes; auto-balanced teams by MMR with a team-review step.
 - Formats: single elimination, double elimination, groups then playoffs (8 or 16 teams), Swiss then playoffs.

@@ -1,6 +1,6 @@
-// Admin page. Heads: Run · Setup · Season · History · Players · Team · Audit log. Committee members: Run · Setup · History · Team.
-const ALL_TABS = [["run", "Run"], ["setup", "Setup"], ["history", "History"], ["players", "Players"], ["team", "Team"], ["season", "Admin"], ["audit", "Audit log"]];
-const MEMBER_TABS = ["run", "setup", "history", "team"];
+// Admin page. Heads: Run · Setup · Events · History · Players · Team · Admin · Audit log. Committee members: Run · Setup · Events · History · Team.
+const ALL_TABS = [["run", "Run"], ["setup", "Setup"], ["events", "Events"], ["history", "History"], ["players", "Players"], ["team", "Team"], ["season", "Admin"], ["audit", "Audit log"]];
+const MEMBER_TABS = ["run", "setup", "events", "history", "team"];
 const ROLE_LABEL = { head: "Admin / Committee Head", member: "Events Committee Member" };
 let ROLE = "head";
 let TABS = ALL_TABS;
@@ -260,6 +260,70 @@ function setupTab(t, settings) {
   </fieldset>`;
 }
 
+// ---------- Events tab: upcoming events, Discord announcements ----------
+
+let UP_EDIT = null; // id of the upcoming event being edited in the form, or null for a new one
+
+/** Date picker + time menu in 15-minute steps, US Eastern (same as the tournament Setup). fromMin 720 = the start-time window (12:00 PM-11:30 PM). */
+function etPicker(id, iso, fromMin = 0) {
+  const pad = (n) => String(n).padStart(2, "0");
+  let date = "", hm = "";
+  if (iso) { const p = etParts(Math.round(Date.parse(iso) / 900000) * 900000); date = `${p.year}-${p.month}-${p.day}`; hm = `${p.hour}:${p.minute}`; }
+  const opts = [`<option value="">Time…</option>`];
+  for (let m = fromMin; m <= 1410; m += 15) {
+    const h = Math.floor(m / 60), v = `${pad(h)}:${pad(m % 60)}`;
+    opts.push(`<option value="${v}" ${v === hm ? "selected" : ""}>${h % 12 || 12}:${pad(m % 60)} ${h < 12 ? "AM" : "PM"}</option>`);
+  }
+  return `<div class="row" style="flex-wrap:nowrap"><input id="${id}D" type="date" value="${date}" aria-label="Date"><select id="${id}T" aria-label="Time" style="flex:0 0 7.5rem">${opts.join("")}</select></div>`;
+}
+
+function eventsTab(up, t) {
+  if (!up) return `<div class="box loading">Loading…</div>`;
+  const head = ROLE === "head";
+  const conn = up.connection;
+  const cur = UP_EDIT ? up.events.find((e) => e.id === UP_EDIT && e.status === "scheduled") : null;
+  if (UP_EDIT && !cur) UP_EDIT = null;
+  const f = (label, input) => `<label class="field"><span>${label}</span>${input}</label>`;
+  const connBox = `<div class="box"><h3>Discord announcements</h3>
+    ${conn.webhook === "ok" ? `<div class="banner ok">Connected. <b>Announce to Discord</b> posts to the announcements channel${conn.roleId ? " and pings the events role" : ""}.</div>`
+      : conn.webhook === "invalid" ? `<div class="banner warn">The webhook secret isn't a valid Discord webhook URL. A Head needs to fix it (see docs/handover.md). Until then, use <b>Copy for Discord</b>.</div>`
+      : `<div class="banner info">Not connected to Discord yet. Use <b>Copy for Discord</b> and paste the post yourself. A Head can connect a webhook (see docs/handover.md).</div>`}
+    ${head ? `<div class="row"><input id="upRole" value="${esc(conn.roleId ?? "")}" placeholder="Events role ID to ping (optional)" aria-label="Events role ID" inputmode="numeric" maxlength="20"><button id="upRoleSave">Save role</button>${conn.webhook === "ok" ? `<button id="upTest">Send test message</button>` : ""}</div>
+      <p class="note">Role ID: in Discord, Server Settings → Roles → right-click the events role → Copy Role ID (needs Developer Mode on). Blank = no ping.</p>`
+      : `<p class="note">${conn.roleId ? "The events role is pinged when you announce." : "No role is set, so announcements won't ping anyone. A Head can set it."}</p>`}
+    <div class="banner" id="upConnMsg"></div></div>`;
+  const form = `<div class="box"><h3>${cur ? `Edit: ${esc(cur.title)}` : "New upcoming event"} <span class="count">· times in US Eastern (ET)</span></h3>
+    <div class="grid2 wide">
+      ${f("Title", `<input id="upTitle" maxlength="100" value="${esc(cur?.title ?? "")}" placeholder="e.g. Friday Cup">`)}
+      ${f("Short summary <span class='muted'>(one or two lines, up to 200 characters)</span>", `<input id="upSummary" maxlength="200" value="${esc(cur?.summary ?? "")}" placeholder="3v3 single elimination, all tiers">`)}
+    </div>
+    ${f("Details <span class='muted'>(rules, format, prizes; shown when a player opens the event)</span>", `<textarea id="upDetails" rows="4" maxlength="1500" style="font:inherit">${esc(cur?.details ?? "")}</textarea>`)}
+    <div class="grid2 wide" style="margin-top:8px">
+      ${f("Event date & start time <span class='muted'>(12:00 PM to 11:30 PM)</span>", etPicker("upStart", cur?.startsAt, 720))}
+      ${f("Signups open <span class='muted'>(optional)</span>", etPicker("upOpen", cur?.signupsOpenAt))}
+      ${f("Signups close <span class='muted'>(optional)</span>", etPicker("upClose", cur?.signupCloseAt))}
+      ${f("Discord announcement link <span class='muted'>(optional)</span>", `<input id="upLink" value="${esc(cur?.announcementUrl ?? "")}" placeholder="https://discord.com/channels/…">`)}
+    </div>
+    <div class="row" style="margin-top:8px"><button class="primary" id="upSave">${cur ? "Save changes" : "Add event"}</button>${cur ? `<button id="upCancel">Cancel</button>` : ""}</div>
+    ${cur?.announced ? `<p class="note">Saving also updates the Discord post.</p>` : ""}<div class="banner" id="upMsg"></div></div>`;
+  const sched = up.events.filter((e) => e.status === "scheduled"), started = up.events.filter((e) => e.status === "started");
+  const card = (e) => `<div class="box"><div class="row" style="justify-content:space-between;align-items:baseline"><b>${esc(e.title)}</b>
+      <span>${e.announced ? `<span class="pill ok">Announced</span>` : `<span class="pill">Not announced</span>`}</span></div>
+    <div class="note" style="margin:4px 0">Starts ${esc(fmt(e.startsAt))}${e.signupCloseAt ? ` · signups close ${esc(fmt(e.signupCloseAt))}` : ""}</div>
+    ${e.summary ? `<div>${esc(e.summary)}</div>` : ""}
+    <div class="row" style="margin-top:8px">
+      <button data-upedit="${e.id}">Edit</button>
+      ${conn.webhook === "ok" ? `<button class="primary" data-upann="${e.id}">${e.announced ? "Update Discord post" : "Announce to Discord"}</button>` : ""}
+      <button data-upcopy="${e.id}">Copy for Discord</button>
+      <button data-upstart="${e.id}" ${up.tournamentExists ? 'disabled title="A tournament already exists. Finish or clear it first."' : ""}>Start event</button>
+      <button class="danger" data-updel="${e.id}">Delete</button></div></div>`;
+  return `${connBox}${form}<div class="box" style="border:0;padding:0"><h3 style="margin:8px 0">Scheduled <span class="count">(${sched.length})</span></h3>
+    ${sched.length ? sched.map(card).join("") : `<p class="muted">No upcoming events. Add one above and players will see it on the home page with a countdown.</p>`}
+    <div class="banner" id="upListMsg"></div>
+    ${up.tournamentExists ? `<p class="note">Start event is available once the current tournament is finished and cleared.</p>` : ""}</div>
+    ${started.length ? `<details class="box"><summary>Already started <span class="count">(${started.length})</span></summary><div class="set" style="margin-top:8px">${started.map((e) => `<span class="k">${esc(fmt(e.startsAt))}</span><span class="v">${esc(e.title)}</span>`).join("")}</div></details>` : ""}`;
+}
+
 function historyTab(h) {
   const head = ROLE === "head";
   const P = h.points;
@@ -378,11 +442,12 @@ async function load() {
   if (tab === "admins") tab = "team";
 
   const head = ROLE === "head";
-  const [settings, { admins, guildCheck }, t, ov, lk, hist, audit] = await Promise.all([
+  const [settings, { admins, guildCheck }, t, ov, lk, hist, audit, up] = await Promise.all([
     api("/api/admin/settings"), api("/api/admin/admins"), api("/api/tournament"),
     head ? api("/api/admin/overrides") : { overrides: [] }, head ? api("/api/admin/links") : { links: [] },
     tab === "history" ? api("/api/admin/history") : null,
     head && tab === "audit" ? api("/api/admin/audit") : null,
+    tab === "events" ? api("/api/admin/upcoming") : null,
   ]);
   lastStatus = t.exists ? t.status : null;
   const overrides = ov.overrides, links = lk.links;
@@ -391,7 +456,7 @@ async function load() {
 
   $("tabs").innerHTML = TABS.map(([k, l]) => `<button class="${k === tab ? "on" : ""}" data-tab="${k}">${l}</button>`).join("");
   document.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => { tab = b.dataset.tab; try { localStorage.setItem(TAB_KEY, tab); } catch { /* */ } load(); }));
-  app.innerHTML = { run: () => runTab(t), setup: () => setupTab(t, settings), season: () => seasonTab(settings), history: () => historyTab(hist), players: () => playersTab(settings, overrides, links), team: () => teamTab(admins, guildCheck), audit: () => auditTab(audit?.entries ?? []) }[tab]();
+  app.innerHTML = { run: () => runTab(t), setup: () => setupTab(t, settings), season: () => seasonTab(settings), history: () => historyTab(hist), players: () => playersTab(settings, overrides, links), team: () => teamTab(admins, guildCheck), audit: () => auditTab(audit?.entries ?? []), events: () => eventsTab(up, t) }[tab]();
 
   /** Run fn; on success toast + reload, on error show banner. */
   const guard = (msgId, fn, done) => async () => {
@@ -610,6 +675,48 @@ async function load() {
     $("tType").onchange = () => sync($("tSize").value, $("tType").value);
     $("tJoin").onchange = () => sync($("tSize").value, $("tType").value);
     $("tSplit").onchange = () => { offered = null; syncSplit(); };
+  }
+
+  // ---- Events ----
+  if (tab === "events" && up) {
+    const body = () => {
+      const start = iso("upStart");
+      if (!start) throw new Error("Pick the event's start date and time.");
+      return { title: $("upTitle").value, summary: $("upSummary").value, details: $("upDetails").value, startsAt: start, signupsOpenAt: iso("upOpen"), signupCloseAt: iso("upClose"), announcementUrl: $("upLink").value };
+    };
+    const note = (r, ok) => (r.discord ? (r.discord.ok ? `${ok} Discord post updated.` : `${ok} Discord post NOT updated: ${r.discord.error}`) : ok);
+    on("upSave", guard("upMsg", async () => {
+      const r = UP_EDIT ? await api(`/api/admin/upcoming/${UP_EDIT}`, "PUT", body()) : await api("/api/admin/upcoming", "POST", body());
+      toast(note(r, UP_EDIT ? "Event saved." : "Event added."));
+      UP_EDIT = null;
+    }));
+    on("upCancel", () => { UP_EDIT = null; load(); });
+    on("upRoleSave", guard("upConnMsg", () => api("/api/admin/upcoming/settings", "PUT", { roleId: $("upRole").value }), "Role saved."));
+    on("upTest", guard("upConnMsg", async () => { $("upTest").disabled = true; await api("/api/admin/upcoming/test", "POST"); }, "Test message sent. Check the announcements channel."));
+    document.querySelectorAll("[data-upedit]").forEach((b) => (b.onclick = () => { UP_EDIT = Number(b.dataset.upedit); load().then(() => window.scrollTo({ top: 0, behavior: "smooth" })); }));
+    document.querySelectorAll("[data-upann]").forEach((b) => (b.onclick = guard("upListMsg", async () => {
+      const e = up.events.find((x) => x.id === Number(b.dataset.upann));
+      if (!confirm(`${e.announced ? "Update the Discord post for" : "Post to Discord:"} "${e.title}"?${!e.announced && up.connection.roleId ? " This pings the events role." : ""}`)) throw new Error("Cancelled.");
+      b.disabled = true;
+      await api(`/api/admin/upcoming/${e.id}/announce`, "POST");
+    }, "Sent to Discord.")));
+    document.querySelectorAll("[data-upcopy]").forEach((b) => (b.onclick = async () => {
+      const e = up.events.find((x) => x.id === Number(b.dataset.upcopy));
+      try { await navigator.clipboard.writeText(e.discordText); toast("Copied. Paste it into Discord."); }
+      catch { prompt("Copy this text (Ctrl/Cmd+C), then paste it into Discord:", e.discordText); }
+    }));
+    document.querySelectorAll("[data-upstart]").forEach((b) => (b.onclick = guard("upListMsg", async () => {
+      const e = up.events.find((x) => x.id === Number(b.dataset.upstart));
+      if (!confirm(`Start "${e.title}"? This creates the tournament draft from it. It leaves the upcoming list, and you finish setup on the Setup tab.`)) throw new Error("Cancelled.");
+      await api(`/api/admin/upcoming/${e.id}/start`, "POST");
+      tab = "setup"; try { localStorage.setItem(TAB_KEY, tab); } catch { /* */ }
+    }, "Draft created. Finish setting it up here, then open signups.")));
+    document.querySelectorAll("[data-updel]").forEach((b) => (b.onclick = guard("upListMsg", async () => {
+      const e = up.events.find((x) => x.id === Number(b.dataset.updel));
+      if (!confirm(`Delete "${e.title}"?${e.announced ? " Its Discord post is deleted too." : ""}`)) throw new Error("Cancelled.");
+      const r = await api(`/api/admin/upcoming/${e.id}`, "DELETE");
+      if (r.discord && !r.discord.ok) toast(`Deleted, but the Discord post wasn't removed: ${r.discord.error}`);
+    }, "Event deleted.")));
   }
 
   // ---- Season ----

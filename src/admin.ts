@@ -8,6 +8,7 @@ import { handleRemoveTeam, handleSeriesAdmin } from "./series";
 import { handleTournamentAdmin } from "./tournament";
 import { handleSubAdmin, subTeamId } from "./subs";
 import { handleTestAdmin } from "./testmode";
+import { handleUpcomingAdmin } from "./upcoming";
 
 export type Role = "head" | "member";
 export const ROLE_LABEL: Record<Role, string> = { head: "Admin / Committee Head", member: "Events Committee Member" };
@@ -39,6 +40,9 @@ const MEMBER_OK: [string, RegExp][] = [
   ["POST", /^\/api\/admin\/teams\/\d+\/sub$/], // not on their own team (checked below)
   ["PUT", /^\/api\/admin\/events\/\d+$/], // official flag only (checked below)
   ["GET", /^\/api\/admin\/events\/\d+\/export$/],
+  // Upcoming events (committee hosts manage them). The webhook test and the role ID setting stay Head-only.
+  ["GET", /^\/api\/admin\/upcoming$/], ["POST", /^\/api\/admin\/upcoming$/], ["PUT", /^\/api\/admin\/upcoming\/\d+$/], ["DELETE", /^\/api\/admin\/upcoming\/\d+$/],
+  ["POST", /^\/api\/admin\/upcoming\/\d+\/(announce|start)$/],
 ];
 const memberMay = (method: string, path: string) => MEMBER_OK.some(([m, re]) => m === method && re.test(path));
 
@@ -55,6 +59,14 @@ async function describe(db: D1Database, method: string, path: string, b: Record<
   if ((m = path.match(/^\/api\/admin\/series\/(\d+)$/))) {
     const who = await names(m[1]);
     return { action: x.clear ? "Cleared a result" : x.forfeit ? "Entered a forfeit" : "Entered a result", detail: x.clear ? who : x.forfeit ? `${who}: forfeit by ${x.forfeit === "a" ? "first" : "second"} team` : `${who}: ${x.scoreA}-${x.scoreB}` };
+  }
+  if (path === "/api/admin/upcoming" && method === "POST") return { action: "Added an upcoming event", detail: String(x.title ?? "") };
+  if (path === "/api/admin/upcoming/settings") return { action: "Set the Discord announcement role", detail: x.roleId ? String(x.roleId) : "(none)" };
+  if (path === "/api/admin/upcoming/test") return { action: "Sent a Discord test message", detail: null };
+  if ((m = path.match(/^\/api\/admin\/upcoming\/(\d+)(?:\/(announce|start))?$/))) {
+    const e = await db.prepare("SELECT title FROM upcoming_events WHERE id = ?").bind(Number(m[1])).first<{ title: string }>();
+    const label = e?.title ?? `event ${m[1]}`;
+    return { action: m[2] === "announce" ? "Announced an upcoming event to Discord" : m[2] === "start" ? "Started an upcoming event" : method === "DELETE" ? "Removed an upcoming event" : "Edited an upcoming event", detail: label };
   }
   if (path === "/api/admin/tournament/status") return { action: "Changed tournament status", detail: String(x.status ?? "") };
   if (path === "/api/admin/tournament" && method === "POST") return { action: "Created a tournament", detail: String(x.name ?? "") };
@@ -126,7 +138,9 @@ async function sheetStatus(db: D1Database) {
   }
 }
 
-export async function handleAdmin(req: Request, db: D1Database, session: Session | null, path: string): Promise<Response> {
+export interface AdminExtra { webhook?: string | null; local: boolean; origin: string }
+
+export async function handleAdmin(req: Request, db: D1Database, session: Session | null, path: string, extra: AdminExtra = { local: false, origin: "" }): Promise<Response> {
   if (!session) return json({ error: "Not signed in" }, 401);
   const role = await getRole(db, session.discordId);
   if (!role) return json({ error: "Staff only" }, 403);
@@ -191,7 +205,7 @@ export async function handleAdmin(req: Request, db: D1Database, session: Session
 
   // Read before routing: clearing a test event removes the tournament row.
   const isTest = req.method !== "GET" && !!(await db.prepare("SELECT 1 FROM tournament WHERE json_extract(config, '$.test') = 1").first());
-  const res = await route(req, db, session, role, path);
+  const res = await route(req, db, session, role, path, extra);
   if (req.method !== "GET" && res.status < 400 && !(path === "/api/admin/audit" && req.method === "DELETE")) { // clearing writes its own entry
     try {
       const d = await describe(db, req.method, path, body);
@@ -201,7 +215,7 @@ export async function handleAdmin(req: Request, db: D1Database, session: Session
   return res;
 }
 
-async function route(req: Request, db: D1Database, session: Session, role: Role, path: string): Promise<Response> {
+async function route(req: Request, db: D1Database, session: Session, role: Role, path: string, extra: AdminExtra): Promise<Response> {
   if (path === "/api/admin/audit" && req.method === "GET") {
     if (role !== "head") return json({ error: "Only an Admin / Committee Head can do that." }, 403);
     const before = Number(new URL(req.url).searchParams.get("before")) || Number.MAX_SAFE_INTEGER;
@@ -245,6 +259,8 @@ async function route(req: Request, db: D1Database, session: Session, role: Role,
     return json({ ...(await getSettings(db)), status: await sheetStatus(db) });
   }
 
+  const upAdmin = await handleUpcomingAdmin(req, db, path, { ...extra, discordId: session.discordId });
+  if (upAdmin) return upAdmin;
   const tAdmin = await handleTournamentAdmin(req, db, path);
   if (tAdmin) return tAdmin;
   const rAdmin = await handleReviewAdmin(req, db, path);

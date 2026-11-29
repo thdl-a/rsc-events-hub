@@ -3,6 +3,7 @@ import { getRole, handleAdmin } from "./admin";
 import { handleStats, homeSummary } from "./history";
 import { handleSeriesPlayer } from "./series";
 import { handleTournamentPublic } from "./tournament";
+import { listUpcomingPublic } from "./upcoming";
 import { findByDiscordId, findByRscId, SheetNotConfigured, sheetSeason } from "./sheets";
 import { checkMembership, DISCORD_API, GATE_MESSAGE, gateFor, guildSettings, JOIN_URL, MAINTENANCE_DEFAULT, syncStaff, type Gate } from "./guild";
 
@@ -14,6 +15,8 @@ export interface Env {
   SESSION_SECRET: string;
   /** Tests only: point the server-side Discord calls at a mock. Never set in production. */
   DISCORD_API_BASE?: string;
+  /** Secret: a Discord webhook URL for the announcements channel. Optional: without it staff use the Copy for Discord button. */
+  DISCORD_ANNOUNCE_WEBHOOK?: string;
   /** Deploy-time switch: "1" puts the site in maintenance mode without touching the database (e.g. during a migration). */
   MAINTENANCE?: string;
   /** Cloudflare rate-limit bindings (see wrangler.toml). Optional: without them nothing is limited. */
@@ -165,12 +168,14 @@ async function handleApi(req: Request, env: Env, url: URL, ctx?: ExecutionContex
 
   if (url.pathname.startsWith("/api/stats/")) return handleStats(req, env.DB, url);
 
+  if (url.pathname === "/api/upcoming" && req.method === "GET") return json(await listUpcomingPublic(env.DB));
+
   if (url.pathname === "/api/home" && req.method === "GET") {
     const link = session ? await env.DB.prepare("SELECT rsc_id FROM links WHERE discord_id = ?").bind(session.discordId).first<{ rsc_id: string }>() : null;
     return json(await homeSummary(env.DB, link?.rsc_id ?? null));
   }
 
-  if (url.pathname.startsWith("/api/admin/")) return handleAdmin(req, env.DB, session, url.pathname);
+  if (url.pathname.startsWith("/api/admin/")) return handleAdmin(req, env.DB, session, url.pathname, { webhook: env.DISCORD_ANNOUNCE_WEBHOOK, local: /^(localhost|127\.0\.0\.1)$/.test(url.hostname), origin: url.origin });
 
   if (url.pathname === "/api/me" && req.method === "GET") {
     if (!session) return json({ loggedIn: false, season });

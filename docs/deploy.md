@@ -27,7 +27,7 @@ Do this between events, never while one is running.
 
 1. `npx wrangler d1 create events`, put the new database ID in `wrangler.toml` (it is not a secret, but nothing else is).
 2. `npm run db:migrate:remote` (applies every migration, in order).
-3. Secrets: `npx wrangler secret put DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `SESSION_SECRET` (use `openssl rand -base64 32` for the last).
+3. Secrets: `npx wrangler secret put DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `SESSION_SECRET` (use `openssl rand -base64 32` for the last). Optional: `DISCORD_ANNOUNCE_WEBHOOK` (see `docs/handover.md`); without it, staff use Copy for Discord.
 4. Discord Developer Portal: add `<WORKER_URL>/auth/callback` as an OAuth2 redirect.
 5. Seed the database with remote commands (never in code or the repo):
    - the Contracts sheet ID: `UPDATE settings SET contracts_sheet_id = '<CONTRACTS_SHEET_ID>' WHERE id = 1`

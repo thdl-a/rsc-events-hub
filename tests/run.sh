@@ -33,7 +33,7 @@ seed() {
 }
 
 reset() {
-  d1 "DELETE FROM reports; DELETE FROM series; DELETE FROM team_members; DELETE FROM teams; DELETE FROM brackets; DELETE FROM signups; DELETE FROM team_leaves; DELETE FROM team_subs; DELETE FROM test_players; DELETE FROM tournament; DELETE FROM links WHERE discord_id != '998000000000000001'; DELETE FROM admins WHERE discord_id != '998000000000000001'; UPDATE settings SET maintenance_on = 0, maintenance_message = NULL, discord_guild_id = NULL, discord_guild_pending = NULL, discord_guild_pending_by = NULL;" >/dev/null
+  d1 "DELETE FROM reports; DELETE FROM series; DELETE FROM team_members; DELETE FROM teams; DELETE FROM brackets; DELETE FROM signups; DELETE FROM team_leaves; DELETE FROM team_subs; DELETE FROM test_players; DELETE FROM tournament; DELETE FROM upcoming_events; UPDATE settings SET announce_role_id = NULL; DELETE FROM links WHERE discord_id != '998000000000000001'; DELETE FROM admins WHERE discord_id != '998000000000000001'; UPDATE settings SET maintenance_on = 0, maintenance_message = NULL, discord_guild_id = NULL, discord_guild_pending = NULL, discord_guild_pending_by = NULL;" >/dev/null
 }
 
 PASS=0; FAILED=()
@@ -59,7 +59,7 @@ fi
 if [ "$WHAT" = e2e ] || [ "$WHAT" = browser ] || [ "$WHAT" = all ]; then
   seed
   node -e 'fetch("http://localhost:'$PORT'/api/me").then(()=>process.exit(0),()=>process.exit(1))' 2>/dev/null && { echo "Port $PORT is busy: stop whatever is using it."; exit 1; }
-  npx wrangler dev --port $PORT --persist-to "$ST" > "$ST/server.log" 2>&1 &
+  npx wrangler dev --port $PORT --persist-to "$ST" --var DISCORD_ANNOUNCE_WEBHOOK:http://localhost:8797/api/webhooks/123456789012345678/testtoken_abcdefghijklmnop > "$ST/server.log" 2>&1 &
   SERVER=$!
   trap 'kill $SERVER 2>/dev/null; pkill -P $SERVER 2>/dev/null; true' EXIT
   for i in $(seq 1 60); do node -e 'fetch("http://localhost:'$PORT'/api/me").then(()=>process.exit(0),()=>process.exit(1))' 2>/dev/null && break; sleep 1; done

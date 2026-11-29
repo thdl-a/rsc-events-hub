@@ -27,6 +27,16 @@ Members cannot score a series they play in, change the roster of a team they are
 - **Admin:** the Contracts sheet, the tier order, divisions, maintenance mode. This is the tab to update at the start of each season.
 - **Audit log:** a record of every change made on the Admin page.
 
+## Upcoming events and Discord announcements (Events tab)
+
+Committee members add upcoming events on the Events tab (see the Events Committee guide). Heads also look after the Discord connection:
+
+- **Webhook (optional):** lets **Announce to Discord** post for you. Without it everyone uses **Copy for Discord**. The webhook is a Cloudflare secret, never stored in the database. Setup and replacement steps are in `docs/handover.md`.
+- **Events role:** paste the role ID into the box on the Events tab and press Save role. Announcements ping that role and nobody else. Blank means no ping.
+- **Send test message:** posts a harmless message to the announcements channel to prove the webhook works.
+
+Every add, edit, announcement, start and delete is in the audit log.
+
 ## Start of a season checklist
 
 1. On the Admin tab, paste the new Contracts sheet ID or link and press Save. Press Refresh to reload it and check that the status line says the sheet loaded.

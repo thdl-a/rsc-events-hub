@@ -19,9 +19,23 @@ You also cannot enter or change the result of a series you are playing in, and y
 ## Getting in
 
 1. Open the events site and sign in with Discord. If Discord asks for permission to see your servers, approve it: the site uses it to check that you are in the RSC Discord.
-2. Open the Admin page. You will see the tabs Run, Setup, History and Team.
+2. Open the Admin page. You will see the tabs Run, Setup, Events, History and Team.
 
-Run is where you do most of the work. Setup holds the event settings. History lists finished events. Team shows who is on staff. To look around with sample data first, open the demo (Try the demo on the sign-in page). Nothing you do in the demo is saved.
+Run is where you do most of the work. Setup holds the event settings. Events is where you announce upcoming events. History lists finished events. Team shows who is on staff. To look around with sample data first, open the demo (Try the demo on the sign-in page). Nothing you do in the demo is saved.
+
+## Announcing an upcoming event (Events tab)
+
+Do this first, days ahead, so players see the event on the home page with a countdown.
+
+1. Open the Events tab and fill in the form: title, a short summary, details (rules, format, prizes), the start time and, if you like, when signups open and close. Times are US Eastern; players see their own time zone.
+2. Press **Add event**. Players now see it under Upcoming event on the home page and can click it for the details.
+3. Announce it in Discord, one of two ways:
+   - **Announce to Discord:** posts the announcement to the announcements channel for you (and pings the events role). Only shown when the site is connected to Discord (the box at the top of the tab says so).
+   - **Copy for Discord:** copies a ready-made post. Paste it into Discord yourself. The times in it show in each reader's own time zone, with a live countdown.
+4. Edited something? Press Edit, change it and Save. If the event was announced by the button, the Discord post is updated too. If you posted it yourself, edit your Discord post by hand.
+5. If you announced it by hand in Discord, paste that message's link into **Discord announcement link** and players get a Discussion in Discord button.
+6. When it is time to run it, press **Start event**. This creates the tournament draft from the event (name, description, start and signup close times) and takes it off the upcoming list. Finish setting it up on the Setup tab, then open signups. Start event is greyed out while another tournament exists.
+7. **Delete** removes an event (and its Discord post, if the button posted it). An event stays on the home page for 6 hours after its start time in case you haven't started it yet.
 
 ## Before the event: create and set up
 

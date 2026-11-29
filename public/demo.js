@@ -15,6 +15,10 @@ window.fetch = (input, init) => {
 async function api(path, method = "GET") {
   if (method !== "GET") throw new Error(DEMO_WRITE);
   const d = window.DEMO_DATA, [p, qs] = path.split("?"), q = new URLSearchParams(qs ?? "");
+  if (p === "/api/upcoming") { // one made-up upcoming event, always a few days out
+    const day = 864e5, start = new Date(Date.now() + 3 * day); start.setUTCHours(1, 0, 0, 0);
+    return { events: [{ id: 1, title: "Demo Friday Cup", summary: "3v3 single elimination, all tiers.", details: "Sign up solo and get placed on a balanced team.\nBest of 5, best of 7 in the final.", startsAt: start.toISOString(), signupsOpenAt: new Date(Date.now() + day).toISOString(), signupCloseAt: new Date(start.getTime() - 1800e3).toISOString(), announcementUrl: null }] };
+  }
   if (p === "/api/players/search") {
     const s = (q.get("q") ?? "").toLowerCase();
     const rows = d["/api/stats/leaderboard?"]?.rows ?? [];

@@ -92,10 +92,10 @@ const open = async (who, tab, w = 1300) => {
 };
 const tabs = (pg) => pg.$$eval("#tabs button", (b) => b.map((x) => x.textContent));
 let pg = await open(A, "run");
-ok(JSON.stringify(await tabs(pg)) === JSON.stringify(["Run", "Setup", "History", "Players", "Team", "Admin", "Audit log"]), "head tabs", await tabs(pg));
+ok(JSON.stringify(await tabs(pg)) === JSON.stringify(["Run", "Setup", "Events", "History", "Players", "Team", "Admin", "Audit log"]), "head tabs", await tabs(pg));
 await pg.close();
 pg = await open(M, "run");
-ok(JSON.stringify(await tabs(pg)) === JSON.stringify(["Run", "Setup", "History", "Team"]), "member tabs: Run, Setup, History, Team", await tabs(pg));
+ok(JSON.stringify(await tabs(pg)) === JSON.stringify(["Run", "Setup", "Events", "History", "Team"]), "member tabs: Run, Setup, Events, History, Team", await tabs(pg));
 ok(/Delete draft/.test(await pg.evaluate(() => document.body.innerText)) === false, "member: no 'Delete draft' button");
 await pg.close();
 pg = await open(M, "season");

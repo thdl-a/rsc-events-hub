@@ -130,14 +130,40 @@ function actionBoxes(t) {
 
 const PTAB_KEY = "rscev_bracket";
 
+// ---------- upcoming events (countdown cards) ----------
+
+const UP_OPEN = new Set(); // which cards the player has expanded; kept across the periodic refresh
+
+/** "2d 4h", "5h 12m", "12m 30s": time left until an event starts. */
+function countdown(iso) {
+  const ms = Date.parse(iso) - Date.now();
+  if (!(ms > 0)) return "Starting now";
+  const s = Math.floor(ms / 1000), d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+  return "in " + (d > 0 ? `${d}d ${h}h` : h > 0 ? `${h}h ${m}m` : `${m}m ${String(s % 60).padStart(2, "0")}s`);
+}
+setInterval(() => document.querySelectorAll("[data-cd]").forEach((el) => (el.textContent = countdown(el.dataset.cd))), 1000);
+
+function upcomingBlock(events) {
+  if (!events?.length) return "";
+  const card = (e) => {
+    const rows = [["Starts", fmt(e.startsAt)], ...(e.signupsOpenAt ? [["Signups open", fmt(e.signupsOpenAt)]] : []), ...(e.signupCloseAt ? [["Signups close", fmt(e.signupCloseAt)]] : [])];
+    return `<details class="upc" data-uid="${e.id}"${UP_OPEN.has(e.id) ? " open" : ""}>
+      <summary><span class="upT"><b>${esc(e.title)}</b>${e.summary ? `<span class="muted upS">${esc(e.summary)}</span>` : ""}</span><span class="pill live" data-cd="${esc(e.startsAt)}">${countdown(e.startsAt)}</span></summary>
+      <div class="upB">${e.details ? `<p style="white-space:pre-line;margin:0 0 8px">${esc(e.details)}</p>` : ""}
+        <div class="set">${rows.map(([k, v]) => `<span class="k">${k}</span><span class="v">${esc(v)}</span>`).join("")}</div>
+        <p class="note" style="margin:8px 0 0">Signups open here when the event is set up.${e.announcementUrl ? ` <a class="btn" href="${esc(e.announcementUrl)}" target="_blank" rel="noopener">Discussion in Discord</a>` : ""}</p></div></details>`;
+  };
+  return `<div class="box upBlock"><h3>Upcoming ${events.length === 1 ? "event" : "events"}</h3>${events.map(card).join("")}</div>`;
+}
+
 // ---------- home cards (shown when no tournament is running) ----------
 
 const DISCORD_URL = "https://discord.gg/rsc";
 const nth = (n) => `#${n}`;
 const names = (c) => (c.players ?? []).map((p) => `<a href="/stats?player=${encodeURIComponent(p.rscId)}">${esc(p.name)}</a>`).join(", ");
 
-function homeCards(h, me) {
-  const empty = `<div class="panel"><h2 style="margin:0 0 4px">Nothing scheduled right now</h2>
+function homeCards(h, me, upcoming = []) {
+  const empty = upcoming.length ? upcomingBlock(upcoming) : `<div class="panel"><h2 style="margin:0 0 4px">Nothing scheduled right now</h2>
     <p class="muted" style="margin:0 0 10px">New events are announced in the RSC Discord and show up here when signups open.</p>
     <a class="btn primary" href="${DISCORD_URL}" target="_blank" rel="noopener">Open the RSC Discord</a></div>`;
   if (!h) return empty;
@@ -165,8 +191,8 @@ function homeCards(h, me) {
   return `${empty}<div style="height:12px"></div>${recap}${mine}${top}${how}`;
 }
 
-function tournamentPanel(t, home, me) {
-  if (!t.exists) return homeCards(home, me);
+function tournamentPanel(t, home, me, upcoming = []) {
+  if (!t.exists) return homeCards(home, me, upcoming);
   const c = t.config;
   const B = t.brackets ?? [];
   const multi = B.length > 1;
@@ -222,7 +248,8 @@ function tournamentPanel(t, home, me) {
 
 let lastStatus = null, isStaff = false;
 async function load() {
-  const [me, t, home] = await Promise.all([api("/api/me").catch(() => ({ loggedIn: false })), api("/api/tournament").catch(() => ({ exists: false })), api("/api/home").catch(() => null)]);
+  const [me, t, home, up] = await Promise.all([api("/api/me").catch(() => ({ loggedIn: false })), api("/api/tournament").catch(() => ({ exists: false })), api("/api/home").catch(() => null), api("/api/upcoming").catch(() => ({ events: [] }))]);
+  const upcoming = up?.events ?? [];
   renderHeader(me, "home");
   isStaff = !!me.isAdmin;
   const gp = gatePage(me);
@@ -239,7 +266,8 @@ async function load() {
   lastStatus = t.exists ? t.status : null;
   $("sub").textContent = t.exists ? t.name : "";
   $("side").innerHTML = identityBox(me) + (t.exists ? actionBoxes(t) : "");
-  $("tournament").innerHTML = tournamentPanel(t, home, me);
+  $("tournament").innerHTML = (t.exists ? upcomingBlock(upcoming) : "") + tournamentPanel(t, home, me, upcoming);
+  document.querySelectorAll("details.upc").forEach((d) => d.addEventListener("toggle", () => { const id = Number(d.dataset.uid); if (d.open) UP_OPEN.add(id); else UP_OPEN.delete(id); }));
 
   if ($("confirmLink")) $("confirmLink").onclick = async (e) => {
     e.target.disabled = true;

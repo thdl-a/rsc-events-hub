@@ -15,6 +15,7 @@ Both are from the built-in demo, which uses made-up players.
 - [Events Committee guide](docs/events-committee-guide.md): running an event.
 - [Head / Admin guide](docs/admin-guide.md): sheet, tiers, staff, seasons, maintenance mode, Discord server membership.
 - [Deploy and rollback checklist](docs/deploy.md)
+- [Handover notes](docs/handover.md): what a new owner needs (secrets, Discord app, announcements webhook).
 
 ## Stack
 
