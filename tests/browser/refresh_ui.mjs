@@ -19,7 +19,7 @@ ok(put.ok, "past dates saved", put);
 const refused = await call(A, "POST", "/api/admin/tournament/status", { status: "signups_open" });
 ok(refused.status === 400 && /close time has passed/.test(refused.error), "can't open signups once the close time has passed", refused);
 // Signups close on their own: close time a few seconds from now, start tomorrow.
-put = await call(A, "PUT", "/api/admin/tournament", { config: { signupClose: new Date(Date.now() + 5000).toISOString(), startTime: day(42) } });
+put = await call(A, "PUT", "/api/admin/tournament", { config: { signupClose: new Date(Date.now() + 5000).toISOString(), startTime: day(66) } }); // 6 PM ET tomorrow (day(42) is today and fails after 6 PM ET)
 ok(put.ok && (await call(A, "POST", "/api/admin/tournament/status", { status: "signups_open" })).ok, "signups open, closing in 5 seconds", put);
 
 const br = await puppeteer.launch({ executablePath: process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", headless: true });

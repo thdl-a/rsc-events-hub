@@ -5,3 +5,8 @@ ALTER TABLE settings ADD COLUMN announce_everyone_ok INTEGER NOT NULL DEFAULT 0;
 UPDATE settings SET announce_roles = json_array(json_object('id', announce_role_id, 'label', 'Events'))
   WHERE announce_role_id IS NOT NULL AND announce_role_id != '';
 ALTER TABLE upcoming_events ADD COLUMN pings TEXT;                                -- JSON: role ids (and "everyone") pinged by the Discord post
+-- Posts already in Discord pinged the single old role (or nobody): record that, so an edit or repost keeps exactly those pings.
+UPDATE upcoming_events SET pings = CASE
+    WHEN (SELECT announce_role_id FROM settings WHERE id = 1) IS NULL OR (SELECT announce_role_id FROM settings WHERE id = 1) = '' THEN '[]'
+    ELSE json_array((SELECT announce_role_id FROM settings WHERE id = 1)) END
+  WHERE discord_message_id IS NOT NULL;

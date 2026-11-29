@@ -68,7 +68,7 @@ ok(pub.events.every((e) => !("discordMessageId" in e) && !("status" in e)), "pub
 ok(pub.events[1].announcementUrl?.startsWith("https://discord.com/channels/"), "announcement link is returned");
 let adm = await call(MEMBER, "GET", "/api/admin/upcoming");
 ok(adm.events.length === 2 && adm.connection.webhook === "ok" && adm.connection.roles.length === 0, "admin list: connection ok, no role yet", adm.connection);
-ok(adm.events[0].discordText.includes("Earlier Event") && adm.events[0].discordText.includes("<t:") && !adm.events[0].discordText.includes("<@&"), "copy text has Discord timestamps and no ping without a role");
+ok(adm.events[0].discordBody.includes("Earlier Event") && adm.events[0].discordBody.includes("<t:") && !adm.events[0].discordBody.includes("<@&"), "copy text has Discord timestamps; the page adds the ping line");
 
 // ===== Discord =====
 ok((await call(HEAD, "PUT", "/api/admin/upcoming/settings", { roles: [{ id: "12345", label: "Events" }] })).status === 400, "rejects a bad role ID");
@@ -114,8 +114,8 @@ mode = "ok";
 // the copy text always fits Discord's 2000 characters, even with every field at its maximum
 const big = await call(MEMBER, "POST", "/api/admin/upcoming", ev({ title: "T".repeat(100), summary: "s".repeat(200), details: "d".repeat(1500), startsAt: at(7, 20), signupsOpenAt: at(2, 18), signupCloseAt: at(7, 19) }));
 adm = await call(MEMBER, "GET", "/api/admin/upcoming");
-const bigText = adm.events.find((e) => e.id === big.id).discordText;
-ok(bigText.length <= 2000 && bigText.includes("<@&") && bigText.includes("Sign up here: ") && bigText.includes("…"), `max-length event: copy text is ${bigText.length} characters (limit 2000), details trimmed`, bigText.length);
+const bigText = adm.events.find((e) => e.id === big.id).discordBody;
+ok(bigText.length <= 2000 - 125 && !bigText.includes("<@&") && bigText.includes("Sign up here: ") && bigText.includes("…"), `max-length event: copy text is ${bigText.length} characters, room left for 5 role pings (limit 2000), details trimmed`, bigText.length);
 await call(MEMBER, "DELETE", `/api/admin/upcoming/${big.id}`);
 // two people announcing at once: only one post goes out
 const c3 = await call(HEAD, "POST", "/api/admin/upcoming", ev({ title: "Race Cup", startsAt: at(6, 20), signupsOpenAt: null, signupCloseAt: at(6, 19) }));
@@ -287,7 +287,7 @@ const msgOf = (id) => sql(`SELECT discord_message_id m FROM upcoming_events WHER
   ok(a6.ok && last().body.content.startsWith("@everyone <@&") && JSON.stringify(last().body.allowed_mentions) === JSON.stringify({ parse: ["everyone"], roles: [ROLE] }), "@everyone posted when ticked and allowed", last()?.body);
   ok(JSON.parse(sql(`SELECT pings p FROM upcoming_events WHERE id = ${id4}`)[0].p).includes("everyone"), "@everyone recorded in the pings");
   // never in the copy-paste text, and not a default
-  const copy = (await call(MEMBER, "GET", "/api/admin/upcoming")).events.find((x) => x.id === id4).discordText;
+  const copy = (await call(MEMBER, "GET", "/api/admin/upcoming")).events.find((x) => x.id === id4).discordBody;
   ok(!/@everyone/.test(copy), "copy text never includes @everyone");
   await call(MEMBER, "DELETE", `/api/admin/upcoming/${id4}`);
   const id5 = await mk({ title: "Default again" });
@@ -295,6 +295,36 @@ const msgOf = (id) => sql(`SELECT discord_message_id m FROM upcoming_events WHER
   await call(MEMBER, "POST", `/api/admin/upcoming/${id5}/announce`);
   ok(!/@everyone/.test(last().body.content) && last().body.allowed_mentions.parse.length === 0, "@everyone allowed does not make it a default");
   await call(MEMBER, "DELETE", `/api/admin/upcoming/${id5}`);
+  // third review: a post deleted in Discord is replaced with the pings it had, not every role
+  await put({ roles: [{ id: ROLE, label: "Events" }, { id: R2, label: "Tournaments" }, { id: R3, label: "Casual" }], everyoneOk: true });
+  const id6 = await mk({ title: "Repost" });
+  await call(MEMBER, "POST", `/api/admin/upcoming/${id6}/announce`, { pings: [R2, "everyone"] });
+  let row6 = (await call(MEMBER, "GET", "/api/admin/upcoming")).events.find((x) => x.id === id6);
+  ok(JSON.stringify(row6.repost) === JSON.stringify({ roles: [R2], everyone: true }), "the page is told what a repost would ping", row6.repost);
+  mode = "gone"; seen.length = 0;
+  const rp = await call(MEMBER, "POST", `/api/admin/upcoming/${id6}/announce`);
+  ok(rp.ok && rp.posted && seen.map((x) => x.method).join() === "PATCH,POST" && last().body.content.startsWith(`@everyone <@&${R2}> New event`) && JSON.stringify(last().body.allowed_mentions) === JSON.stringify({ parse: ["everyone"], roles: [R2] }), "deleted post: the new one pings only what the original did", last()?.body);
+  mode = "ok";
+  // a role removed from the list since (and @everyone once it's no longer allowed) is dropped from a repost; the card still knows it was pinged
+  await put({ roles: [{ id: ROLE, label: "Events" }], everyoneOk: false });
+  row6 = (await call(MEMBER, "GET", "/api/admin/upcoming")).events.find((x) => x.id === id6);
+  ok(JSON.stringify(row6.repost) === JSON.stringify({ roles: [], everyone: false }) && JSON.stringify(row6.pinged.roles) === JSON.stringify([R2]), "repost drops removed roles and @everyone; pinged keeps the record", row6);
+  mode = "gone"; seen.length = 0;
+  await call(MEMBER, "POST", `/api/admin/upcoming/${id6}/announce`);
+  ok(last().method === "POST" && !/<@&|@everyone/.test(last().body.content) && last().body.allowed_mentions.roles.length === 0 && last().body.allowed_mentions.parse.length === 0, "repost after the roles were removed pings nobody", last()?.body);
+  mode = "ok";
+  await call(MEMBER, "DELETE", `/api/admin/upcoming/${id6}`);
+  // a post whose pings were never recorded is edited without naming any role
+  const id7 = await mk({ title: "Old post" });
+  await call(MEMBER, "POST", `/api/admin/upcoming/${id7}/announce`, { pings: [ROLE] });
+  sql(`UPDATE upcoming_events SET pings = NULL WHERE id = ${id7}`);
+  seen.length = 0;
+  await call(MEMBER, "PUT", `/api/admin/upcoming/${id7}`, ev({ title: "Old post 2", signupsOpenAt: null }));
+  ok(last().method === "PATCH" && !/<@&/.test(last().body.content) && last().body.allowed_mentions.roles.length === 0, "unrecorded pings: an edit names no roles", last()?.body);
+  await call(MEMBER, "DELETE", `/api/admin/upcoming/${id7}`);
+  // a cached page from before the roles list sends { roleId }: refused with a reload hint, the list untouched
+  const old = await put({ roleId: R2 });
+  ok(old.status === 400 && /out of date.*Reload/.test(old.error) && (await call(MEMBER, "GET", "/api/admin/upcoming")).connection.roles.map((r) => r.id).join() === ROLE, "old page saving one role: reload hint, list unchanged", old);
   // removing every role
   ok((await put({ roles: [], everyoneOk: false })).ok && sql("SELECT announce_role_id r FROM settings WHERE id = 1")[0].r === null, "removing all roles clears the list and the mirror");
   // audit

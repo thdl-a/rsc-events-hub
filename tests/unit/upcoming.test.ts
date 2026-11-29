@@ -37,6 +37,12 @@ const bare = buildAnnouncement({ title: "Quick one", summary: "", details: "", s
 ok(bare.payload.content === "New event: **Quick one**" && bare.payload.allowed_mentions.roles.length === 0, "no role set: no ping");
 ok(bare.payload.embeds[0].fields.map((f) => f.name).join() === "Starts,Sign up" && bare.payload.embeds[0].description === "", "optional parts left out when blank");
 ok(!bare.text.includes("<@&") && !/\n\n\n/.test(bare.text), "copy text: no stray ping or blank lines");
+const fiveRoles = { roles: ["1".repeat(20), "2".repeat(20), "3".repeat(20), "4".repeat(20), "5".repeat(20)], everyone: false };
+const maxEv = { ...ev, title: "T".repeat(100), summary: "s".repeat(200), details: "d".repeat(1500) };
+const cb = buildAnnouncement(maxEv, NONE, "https://rsc-events-hub.some-long-account-name.workers.dev").copyBody;
+const withPings = fiveRoles.roles.map((r) => `<@&${r}>`).join(" ") + "\n" + cb;
+ok(!cb.includes("<@&") && withPings.length <= 2000 && withPings.includes("Sign up here: "), `copy body plus 5 role pings still fits (${withPings.length} characters)`);
+ok(buildAnnouncement(ev, P1, "https://x.dev").copyBody === buildAnnouncement(ev, NONE, "https://x.dev").text, "copy body is the text with no ping line");
 
 console.log(fail ? `\n${fail} FAILED` : "\nALL PASSED");
 process.exit(fail ? 1 : 0);

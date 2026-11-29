@@ -167,6 +167,26 @@ for (const [w, label] of [[1300, "desktop"], [375, "phone"]]) {
   await new Promise((r) => setTimeout(r, 600));
   ok(/WHOLE server/.test(confirmText), "@everyone confirm warns it notifies the whole server", confirmText);
   ok(!(await api("GET", "/api/admin/upcoming")).events.find((e) => e.id === ev3).announced, "cancelling the confirm posts nothing");
+  // Copy for Discord follows the ticks, and never carries @everyone.
+  await pg.evaluate(() => { window.__copied = null; navigator.clipboard.writeText = async (t) => { window.__copied = t; }; });
+  const copied = async (id) => { await pg.click(`[data-upcopy="${id}"]`); await new Promise((r) => setTimeout(r, 300)); return pg.evaluate(() => window.__copied); };
+  let t = await copied(ev3);
+  ok(t.startsWith(`<@&${R2}> <@&323456789012345678>\n**Everyone test**`) && !/@everyone/.test(t), "copy text pings the ticked roles, never @everyone", t.slice(0, 80));
+  await pg.click(`[data-upping="${ev3}"][value="${R2}"]`);
+  t = await copied(ev3);
+  ok(t.startsWith("<@&323456789012345678>\n**Everyone test**"), "unticking a role drops it from the copy text", t.slice(0, 60));
+  ok((await copied(evId)).startsWith("<@&323456789012345678>\n"), "copy text for an announced event pings what the post pinged");
+  // The update confirm says what a replacement post would ping if the original was deleted in Discord.
+  confirmText = "";
+  pg.removeAllListeners("dialog"); pg.on("dialog", async (d) => { confirmText = d.message(); await d.dismiss(); });
+  await pg.click(`[data-upann="${evId}"]`);
+  await new Promise((r) => setTimeout(r, 600));
+  ok(/pings nobody\. If the post was deleted in Discord, a new one goes up and pings: Casual\./.test(confirmText), "update confirm names the repost pings", confirmText);
+  // A role removed from the list since still shows on the card (as its id).
+  await api("PUT", "/api/admin/upcoming/settings", { roles: [{ id: R2, label: "Tournaments" }], everyoneOk: true });
+  await pg.reload({ waitUntil: "networkidle0" });
+  const cardTxt = await pg.evaluate((id) => document.querySelector(`[data-upedit="${id}"]`).closest(".box").innerText, evId);
+  ok(/Pinged: role 323456789012345678/.test(cardTxt), "a removed role still shows on the Pinged line", cardTxt);
   await pg.close();
   await api("DELETE", `/api/admin/upcoming/${evId}`); await api("DELETE", `/api/admin/upcoming/${ev3}`);
   await api("PUT", "/api/admin/upcoming/settings", { roles: [{ id: R1, label: "Events" }], everyoneOk: false });

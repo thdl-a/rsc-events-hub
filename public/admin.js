@@ -280,6 +280,8 @@ function etPicker(id, iso, fromMin = 0) {
 }
 
 // One editable row of the Discord role list (also used when "Add role" is pressed).
+/** Names for a set of pings. A role removed from the list since shows as its id, so the card still says who was notified. */
+const pingNames = (p, roles) => [...(p.everyone ? ["@everyone"] : []), ...p.roles.map((id) => roles.find((r) => r.id === id)?.label ?? `role ${id}`)];
 const roleRow = (r = { id: "", label: "" }) => `<div class="row upRoleRow" style="flex-wrap:nowrap;margin-bottom:6px"><input class="upRL" value="${esc(r.label)}" placeholder="Label (e.g. Events)" maxlength="40" aria-label="Role label" style="flex:1 1 9rem"><input class="upRI" value="${esc(r.id)}" placeholder="Role ID" inputmode="numeric" maxlength="20" aria-label="Role ID" style="flex:1 1 11rem"><button class="danger upRX" type="button" aria-label="Remove role">Remove</button></div>`;
 function eventsTab(up, t) {
   if (!up) return `<div class="box loading">Loading…</div>`;
@@ -321,10 +323,10 @@ function eventsTab(up, t) {
       <span>${e.announced ? `<span class="pill ok">Announced</span>` : `<span class="pill">Not announced</span>`}</span></div>
     <div class="note" style="margin:4px 0">Starts ${esc(fmt(e.startsAt))}${e.signupCloseAt ? ` · signups close ${esc(fmt(e.signupCloseAt))}` : ""}</div>
     ${e.summary ? `<div>${esc(e.summary)}</div>` : ""}
-    ${conn.webhook === "ok" && !e.announced && (roles.length || conn.everyoneOk) ? `<div class="row" style="margin-top:6px"><span class="note">Ping:</span>
+    ${!e.announced && (roles.length || (conn.webhook === "ok" && conn.everyoneOk)) ? `<div class="row" style="margin-top:6px"><span class="note">Ping:</span>
       ${roles.map((r) => `<label style="display:flex;gap:4px;align-items:center;font-weight:400"><input type="checkbox" data-upping="${e.id}" value="${esc(r.id)}" checked> ${esc(r.label)}</label>`).join("")}
-      ${conn.everyoneOk ? `<label style="display:flex;gap:4px;align-items:center;font-weight:600;color:var(--bad)"><input type="checkbox" data-upping="${e.id}" value="everyone"> @everyone</label>` : ""}</div>` : ""}
-    ${e.announced && e.pinged ? `<div class="note" style="margin-top:4px">Pinged: ${[...(e.pinged.everyone ? ["@everyone"] : []), ...e.pinged.roles.map((id) => roles.find((r) => r.id === id)?.label ?? "a role")].map(esc).join(", ") || "nobody"}</div>` : ""}
+      ${conn.webhook === "ok" && conn.everyoneOk ? `<label style="display:flex;gap:4px;align-items:center;font-weight:600;color:var(--bad)"><input type="checkbox" data-upping="${e.id}" value="everyone"> @everyone</label>` : ""}</div>` : ""}
+    ${e.announced && e.pinged ? `<div class="note" style="margin-top:4px">Pinged: ${pingNames(e.pinged, roles).map(esc).join(", ") || "nobody"}</div>` : ""}
     <div class="row" style="margin-top:8px">
       <button data-upedit="${e.id}">Edit</button>
       ${conn.webhook === "ok" ? `<button class="primary" data-upann="${e.id}">${e.announced ? "Update Discord post" : "Announce to Discord"}</button>` : ""}
@@ -729,8 +731,11 @@ async function load() {
     document.querySelectorAll("[data-upann]").forEach((b) => (b.onclick = guard("upListMsg", async () => {
       const e = up.events.find((x) => x.id === Number(b.dataset.upann));
       const ticks = [...document.querySelectorAll(`[data-upping="${e.id}"]:checked`)].map((x) => x.value);
-      const label = (v) => (v === "everyone" ? "@everyone" : (up.connection.roles.find((r) => r.id === v)?.label ?? "a role"));
-      const pingNote = e.announced ? "" : ticks.length ? `\n\nThis pings: ${ticks.map(label).join(", ")}.${ticks.includes("everyone") ? "\n\n@EVERYONE notifies the WHOLE server. Are you sure?" : ""}` : "\n\nThis pings nobody.";
+      const chosen = e.announced ? (e.repost ?? { roles: [], everyone: false }) : { roles: ticks.filter((v) => v !== "everyone"), everyone: ticks.includes("everyone") };
+      const names = pingNames(chosen, up.connection.roles).join(", ") || "nobody";
+      const pingNote = e.announced
+        ? `\n\nThis edits the post and pings nobody. If the post was deleted in Discord, a new one goes up and pings: ${names}.`
+        : `\n\nThis pings: ${names}.${chosen.everyone ? "\n\n@EVERYONE notifies the WHOLE server. Are you sure?" : ""}`;
       if (!confirm(`${e.announced ? "Update the Discord post for" : "Post to Discord:"} "${e.title}"?${pingNote}`)) throw new Error("Cancelled.");
       b.disabled = true;
       const send = e.announced ? undefined : { pings: ticks };
@@ -745,8 +750,12 @@ async function load() {
     })));
     document.querySelectorAll("[data-upcopy]").forEach((b) => (b.onclick = async () => {
       const e = up.events.find((x) => x.id === Number(b.dataset.upcopy));
-      try { await navigator.clipboard.writeText(e.discordText); toast("Copied. Paste it into Discord."); }
-      catch { prompt("Copy this text (Ctrl/Cmd+C), then paste it into Discord:", e.discordText); }
+      // Pings the roles ticked on the card (or, once announced, the ones the post pinged). Never @everyone.
+      const ids = e.announced ? (e.pinged?.roles ?? []) : [...document.querySelectorAll(`[data-upping="${e.id}"]:checked`)].map((x) => x.value).filter((v) => v !== "everyone");
+      const text = (ids.length ? ids.map((id) => `<@&${id}>`).join(" ") + "\n" : "") + e.discordBody;
+      const who = pingNames({ roles: ids, everyone: false }, up.connection.roles).join(", ");
+      try { await navigator.clipboard.writeText(text); toast(`Copied. Pasting it in Discord pings ${who || "nobody"}.`); }
+      catch { prompt(`Copy this text (Ctrl/Cmd+C), then paste it into Discord. It pings ${who || "nobody"}.`, text); }
     }));
     document.querySelectorAll("[data-upstart]").forEach((b) => (b.onclick = guard("upListMsg", async () => {
       const e = up.events.find((x) => x.id === Number(b.dataset.upstart));
