@@ -96,6 +96,22 @@ for (const [w, label] of [[1300, "desktop"], [375, "phone"]]) {
   await api("DELETE", `/api/admin/upcoming/${late.id}`);
 }
 
+// Saving other fields keeps a time that isn't on the 15-minute menu (it used to be rounded silently).
+{
+  const odd = new Date(Date.parse(at(6, 20)) + 7 * 60e3).toISOString(); // 8:07 PM ET
+  const ev2 = await api("POST", "/api/admin/upcoming", { title: "Odd time", startsAt: odd });
+  const pg = await open("/admin", 1300, HEAD, () => localStorage.setItem("rscev_admintab", "events"));
+  await pg.click(`[data-upedit="${ev2.id}"]`);
+  await new Promise((r) => setTimeout(r, 800));
+  await pg.$eval("#upSummary", (i) => (i.value = "Edited summary"));
+  await pg.click("#upSave");
+  await new Promise((r) => setTimeout(r, 1200));
+  const saved = (await api("GET", "/api/admin/upcoming")).events.find((e) => e.id === ev2.id);
+  ok(saved.summary === "Edited summary" && saved.startsAt === odd, "edit: saving another field keeps an 8:07 PM start exactly", saved);
+  await pg.close();
+  await api("DELETE", `/api/admin/upcoming/${ev2.id}`);
+}
+
 ok(!errs.length, "no JS errors", errs);
 await api("DELETE", `/api/admin/upcoming/${a.id}`); await api("DELETE", `/api/admin/upcoming/${b.id}`);
 await br.close();

@@ -42,7 +42,7 @@ const MEMBER_OK: [string, RegExp][] = [
   ["GET", /^\/api\/admin\/events\/\d+\/export$/],
   // Upcoming events (committee hosts manage them). The webhook test and the role ID setting stay Head-only.
   ["GET", /^\/api\/admin\/upcoming$/], ["POST", /^\/api\/admin\/upcoming$/], ["PUT", /^\/api\/admin\/upcoming\/\d+$/], ["DELETE", /^\/api\/admin\/upcoming\/\d+$/],
-  ["POST", /^\/api\/admin\/upcoming\/\d+\/(announce|start)$/],
+  ["POST", /^\/api\/admin\/upcoming\/\d+\/(announce|start|reopen)$/],
 ];
 const memberMay = (method: string, path: string) => MEMBER_OK.some(([m, re]) => m === method && re.test(path));
 
@@ -63,10 +63,10 @@ async function describe(db: D1Database, method: string, path: string, b: Record<
   if (path === "/api/admin/upcoming" && method === "POST") return { action: "Added an upcoming event", detail: String(x.title ?? "") };
   if (path === "/api/admin/upcoming/settings") return { action: "Set the Discord announcement role", detail: x.roleId ? String(x.roleId) : "(none)" };
   if (path === "/api/admin/upcoming/test") return { action: "Sent a Discord test message", detail: null };
-  if ((m = path.match(/^\/api\/admin\/upcoming\/(\d+)(?:\/(announce|start))?$/))) {
+  if ((m = path.match(/^\/api\/admin\/upcoming\/(\d+)(?:\/(announce|start|reopen))?$/))) {
     const e = await db.prepare("SELECT title FROM upcoming_events WHERE id = ?").bind(Number(m[1])).first<{ title: string }>();
     const label = e?.title ?? deletedTitle ?? `event ${m[1]}`;
-    return { action: m[2] === "announce" ? "Announced an upcoming event to Discord" : m[2] === "start" ? "Started an upcoming event" : method === "DELETE" ? "Removed an upcoming event" : "Edited an upcoming event", detail: label };
+    return { action: m[2] === "announce" ? "Announced an upcoming event to Discord" : m[2] === "start" ? "Started an upcoming event" : m[2] === "reopen" ? "Returned an event to the upcoming list" : method === "DELETE" ? "Removed an upcoming event" : "Edited an upcoming event", detail: label };
   }
   if (path === "/api/admin/tournament/status") return { action: "Changed tournament status", detail: String(x.status ?? "") };
   if (path === "/api/admin/tournament" && method === "POST") return { action: "Created a tournament", detail: String(x.name ?? "") };

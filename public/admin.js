@@ -281,6 +281,7 @@ function etPicker(id, iso, fromMin = 0) {
 
 function eventsTab(up, t) {
   if (!up) return `<div class="box loading">Loading…</div>`;
+  if (up.loadError) return `<div class="banner bad">Couldn't load upcoming events: ${esc(up.loadError)}</div><p class="note">The other tabs still work. If this follows a deploy, check that the database migration ran (docs/deploy.md).</p>`;
   const head = ROLE === "head";
   const conn = up.connection;
   const cur = UP_EDIT ? up.events.find((e) => e.id === UP_EDIT && e.status === "scheduled") : null;
@@ -323,7 +324,10 @@ function eventsTab(up, t) {
     ${sched.length ? sched.map(card).join("") : `<p class="muted">No upcoming events. Add one above and players will see it on the home page with a countdown.</p>`}
     <div class="banner" id="upListMsg"></div>
     ${up.tournamentExists ? `<p class="note">Start event is available once the current tournament is finished and cleared.</p>` : ""}</div>
-    ${started.length ? `<details class="box"><summary>Already started <span class="count">(${started.length})</span></summary><div class="set" style="margin-top:8px">${started.map((e) => `<span class="k">${esc(fmt(e.startsAt))}</span><span class="v">${esc(e.title)}</span>`).join("")}</div></details>` : ""}`;
+    ${started.length ? `<details class="box"><summary>Already started <span class="count">(${started.length})</span></summary>
+      <p class="note">If a started event's tournament was deleted before it ran, return it to the upcoming list to edit or start it again.</p>
+      ${started.map((e) => `<div class="row" style="justify-content:space-between;border-top:1px solid var(--line);padding:6px 0"><span><b>${esc(e.title)}</b> <span class="muted">${esc(fmt(e.startsAt))}</span></span>
+        <span class="row"><button data-upreopen="${e.id}" ${up.tournamentExists ? 'disabled title="A tournament exists. Clear it first."' : ""}>Back to upcoming</button><button class="danger" data-updel="${e.id}">Delete</button></span></div>`).join("")}</details>` : ""}`;
 }
 
 function historyTab(h) {
@@ -449,7 +453,7 @@ async function load() {
     head ? api("/api/admin/overrides") : { overrides: [] }, head ? api("/api/admin/links") : { links: [] },
     tab === "history" ? api("/api/admin/history") : null,
     head && tab === "audit" ? api("/api/admin/audit") : null,
-    tab === "events" ? api("/api/admin/upcoming") : null,
+    tab === "events" ? api("/api/admin/upcoming").catch((e) => ({ loadError: e.message })) : null,
   ]);
   lastStatus = t.exists ? t.status : null;
   const overrides = ov.overrides, links = lk.links;
@@ -680,11 +684,14 @@ async function load() {
   }
 
   // ---- Events ----
-  if (tab === "events" && up) {
+  if (tab === "events" && up && !up.loadError) {
+    const cur = UP_EDIT ? up.events.find((e) => e.id === UP_EDIT) : null;
+    const round15 = (x) => new Date(Math.round(Date.parse(x) / 900000) * 900000).toISOString();
+    const keep = (id, saved) => { const v = iso(id); return v && saved && v === round15(saved) ? saved : v; };
     const body = () => {
-      const start = iso("upStart");
+      const start = keep("upStart", cur?.startsAt);
       if (!start) throw new Error("Pick the event's start date and time.");
-      return { title: $("upTitle").value, summary: $("upSummary").value, details: $("upDetails").value, startsAt: start, signupsOpenAt: iso("upOpen"), signupCloseAt: iso("upClose"), announcementUrl: $("upLink").value };
+      return { title: $("upTitle").value, summary: $("upSummary").value, details: $("upDetails").value, startsAt: start, signupsOpenAt: keep("upOpen", cur?.signupsOpenAt), signupCloseAt: keep("upClose", cur?.signupCloseAt), announcementUrl: $("upLink").value };
     };
     const note = (r, ok) => (r.discord ? (r.discord.ok ? `${ok} Discord post updated.` : `${ok} Discord post NOT updated: ${r.discord.error}`) : ok);
     on("upSave", guard("upMsg", async () => {
@@ -700,8 +707,15 @@ async function load() {
       const e = up.events.find((x) => x.id === Number(b.dataset.upann));
       if (!confirm(`${e.announced ? "Update the Discord post for" : "Post to Discord:"} "${e.title}"?${!e.announced && up.connection.roleId ? " This pings the events role." : ""}`)) throw new Error("Cancelled.");
       b.disabled = true;
-      await api(`/api/admin/upcoming/${e.id}/announce`, "POST");
-    }, "Sent to Discord.")));
+      let r;
+      try { r = await api(`/api/admin/upcoming/${e.id}/announce`, "POST"); }
+      catch (err) {
+        if (!err.data?.stale) throw err;
+        if (!confirm(`${err.message}\n\nThe post is NOT in the channel and you want to post it now?`)) throw new Error("Cancelled.");
+        r = await api(`/api/admin/upcoming/${e.id}/announce?retry=1`, "POST");
+      }
+      toast(r.warning ?? (r.updated ? "Discord post updated." : "Sent to Discord."));
+    })));
     document.querySelectorAll("[data-upcopy]").forEach((b) => (b.onclick = async () => {
       const e = up.events.find((x) => x.id === Number(b.dataset.upcopy));
       try { await navigator.clipboard.writeText(e.discordText); toast("Copied. Paste it into Discord."); }
@@ -711,13 +725,25 @@ async function load() {
       const e = up.events.find((x) => x.id === Number(b.dataset.upstart));
       if (!confirm(`Start "${e.title}"? This creates the tournament draft from it. It leaves the upcoming list, and you finish setup on the Setup tab.`)) throw new Error("Cancelled.");
       b.disabled = true;
-      await api(`/api/admin/upcoming/${e.id}/start`, "POST");
+      const r = await api(`/api/admin/upcoming/${e.id}/start`, "POST");
       tab = "setup"; try { localStorage.setItem(TAB_KEY, tab); } catch { /* */ }
-    }, "Draft created. Finish setting it up here, then open signups.")));
+      toast(r.note ?? "Draft created. Finish setting it up here, then open signups.");
+    })));
+    document.querySelectorAll("[data-upreopen]").forEach((b) => (b.onclick = guard("upListMsg", async () => {
+      const e = up.events.find((x) => x.id === Number(b.dataset.upreopen));
+      if (!confirm(`Return "${e.title}" to the upcoming list? Players see it again on the home page (if its start time hasn't passed), and you can edit or start it again.`)) throw new Error("Cancelled.");
+      await api(`/api/admin/upcoming/${e.id}/reopen`, "POST");
+    }, "Back on the upcoming list.")));
     document.querySelectorAll("[data-updel]").forEach((b) => (b.onclick = guard("upListMsg", async () => {
       const e = up.events.find((x) => x.id === Number(b.dataset.updel));
-      if (!confirm(`Delete "${e.title}"?${e.announced ? (up.connection.webhook === "ok" ? " Its Discord post is deleted too." : " Discord isn't connected, so its Discord post stays up and you'll need to remove it by hand.") : ""}`)) throw new Error("Cancelled.");
-      const r = await api(`/api/admin/upcoming/${e.id}`, "DELETE");
+      if (!confirm(`Delete "${e.title}"?${e.status === "started" ? " It leaves this list. Its Discord post (if any) and the tournament are not touched." : ""}${e.announced && e.status === "scheduled" ? (up.connection.webhook === "ok" ? " Its Discord post is deleted too." : " Discord isn't connected, so its Discord post stays up and you'll need to remove it by hand.") : ""}`)) throw new Error("Cancelled.");
+      let r;
+      try { r = await api(`/api/admin/upcoming/${e.id}`, "DELETE"); }
+      catch (err) {
+        if (!err.data?.discordFailed) throw err;
+        if (!confirm(`${err.message}\n\nDelete the event anyway? The Discord post stays up and you'll need to remove it by hand.`)) throw new Error("Cancelled.");
+        r = await api(`/api/admin/upcoming/${e.id}?force=1`, "DELETE");
+      }
       toast(r.discord && !r.discord.ok ? `Deleted, but the Discord post wasn't removed: ${r.discord.error}` : "Event deleted.");
     })));
   }

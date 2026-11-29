@@ -25,7 +25,7 @@ function etToMs(date, hm) {
 async function api(path, method = "GET", body) {
   const res = await fetch(path, { method, headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) { const e = new Error(data.error || `Request failed (${res.status})`); if (data.needsConfirm) e.needsConfirm = true; if (data.gate) e.gate = data.gate; throw e; }
+  if (!res.ok) { const e = new Error(data.error || `Request failed (${res.status})`); e.data = data; e.status = res.status; if (data.needsConfirm) e.needsConfirm = true; if (data.gate) e.gate = data.gate; throw e; }
   return data;
 }
 

@@ -5,13 +5,16 @@ import { json, readBody } from "./http";
 import { DEFAULT_CONFIG, getTournament, validateConfig } from "./tournament";
 
 const COLS = `id, title, summary, details, starts_at AS startsAt, signups_open_at AS signupsOpenAt, signup_close_at AS signupCloseAt,
-  announcement_url AS announcementUrl, discord_message_id AS discordMessageId, status`;
+  announcement_url AS announcementUrl, discord_message_id AS discordMessageId, status,
+  (discord_message_id = 'pending' AND updated_at >= datetime('now', '-1 minute')) AS sending`;
 /** An event stays listed this long after its start time, in case the host hasn't started it yet. */
 const GRACE_MS = 6 * 3600e3;
 
 export interface UpcomingRow {
   id: number; title: string; summary: string; details: string; startsAt: string; signupsOpenAt: string | null; signupCloseAt: string | null;
   announcementUrl: string | null; discordMessageId: string | null; status: "scheduled" | "started";
+  /** 1 while a request is posting this event to Discord (a claim less than a minute old). */
+  sending: number;
 }
 
 // ---------- public ----------
@@ -19,7 +22,7 @@ export interface UpcomingRow {
 export async function listUpcomingPublic(db: D1Database) {
   const since = new Date(Date.now() - GRACE_MS).toISOString();
   const { results } = await db.prepare(`SELECT ${COLS} FROM upcoming_events WHERE status = 'scheduled' AND starts_at > ? ORDER BY starts_at LIMIT 20`).bind(since).all<UpcomingRow>();
-  return { events: results.map(({ discordMessageId: _m, status: _s, ...e }) => e) };
+  return { events: results.map(({ discordMessageId: _m, status: _s, sending: _x, ...e }) => e) };
 }
 
 // ---------- Discord text ----------
@@ -106,9 +109,17 @@ async function hook(url: string, method: "POST" | "PATCH" | "DELETE", payload?: 
   }
 }
 
-/** discord_message_id holds "pending" while one request is posting, so two staff can't both post the same announcement. */
-const PENDING = "pending";
-const postId = (e: Pick<UpcomingRow, "discordMessageId">) => (e.discordMessageId && e.discordMessageId !== PENDING ? e.discordMessageId : null);
+/**
+ * discord_message_id is a Discord message id, or one of two markers:
+ * "pending" while one request is posting (so two staff can't both post), and "unknown" when Discord accepted the post
+ * but its id couldn't be read (so it can't be edited or deleted from here, and must not be posted again).
+ */
+const PENDING = "pending", UNKNOWN = "unknown";
+const postId = (e: Pick<UpcomingRow, "discordMessageId">) => (e.discordMessageId && e.discordMessageId !== PENDING && e.discordMessageId !== UNKNOWN ? e.discordMessageId : null);
+/** A post may exist in Discord that the site can't manage: id unreadable, or a posting attempt that never finished. */
+const untracked = (e: UpcomingRow) => e.discordMessageId === UNKNOWN || (e.discordMessageId === PENDING && !e.sending);
+const BUSY = "A Discord post for this event is being sent right now. Try again in a moment.";
+const STALE = "An earlier attempt to post this event to Discord didn't finish. Check the announcements channel first: if the post is there, don't announce again (it would ping the role twice).";
 
 const roleOf = async (db: D1Database) => (await db.prepare("SELECT announce_role_id AS r FROM settings WHERE id = 1").first<{ r: string | null }>())?.r ?? null;
 
@@ -116,7 +127,8 @@ const roleOf = async (db: D1Database) => (await db.prepare("SELECT announce_role
 
 interface Fields { title: string; summary: string; details: string; startsAt: string; signupsOpenAt: string | null; signupCloseAt: string | null; announcementUrl: string | null }
 
-function parseFields(body: Record<string, unknown> | null, creating: boolean): { v: Fields } | { error: string } {
+/** prevStart: the saved start time when editing (null when creating). A start that is new or changed must be in the future. */
+function parseFields(body: Record<string, unknown> | null, prevStart: string | null): { v: Fields } | { error: string } {
   if (!body) return { error: "Invalid JSON" };
   const str = (k: string, max: number) => String(body[k] ?? "").trim().slice(0, max);
   const title = str("title", 100);
@@ -131,8 +143,8 @@ function parseFields(body: Record<string, unknown> | null, creating: boolean): {
   for (const d of [startsAt, open, close]) if (d && typeof d === "object") return d;
   if (!startsAt) return { error: "A start date and time is required." };
   const s = startsAt as string, o = open as string | null, c = close as string | null;
-  if (creating && Date.parse(s) <= Date.now()) return { error: "The start time is in the past." };
-  if (o && c && Date.parse(o) > Date.parse(c)) return { error: "Signups must open before they close." };
+  if (s !== prevStart && Date.parse(s) <= Date.now()) return { error: "The start time is in the past." };
+  if (o && c && Date.parse(o) >= Date.parse(c)) return { error: "Signups must open before they close." };
   if (o && Date.parse(o) >= Date.parse(s)) return { error: "Signups must open before the start time." };
   // Same start-time rules as a tournament (so Start event never fails later): signups close first, start 12:00 PM-11:30 PM ET.
   const v = validateConfig({ startTime: s, signupClose: c }, []);
@@ -151,12 +163,12 @@ export async function handleUpcomingAdmin(req: Request, db: D1Database, path: st
 
   if (path === "/api/admin/upcoming" && req.method === "GET") {
     const { results } = await db.prepare(`SELECT ${COLS} FROM upcoming_events ORDER BY (status = 'scheduled') DESC, CASE WHEN status = 'scheduled' THEN starts_at END, id DESC LIMIT 40`).all<UpcomingRow>();
-    const events = results.map((e) => ({ ...e, announced: !!postId(e), discordText: buildAnnouncement(e, roleId, cx.origin).text }));
+    const events = results.map((e) => ({ ...e, announced: !!postId(e) || e.discordMessageId === UNKNOWN, discordText: buildAnnouncement(e, roleId, cx.origin).text }));
     return json({ events, connection: { webhook: wh.state, roleId }, tournamentExists: !!(await getTournament(db)) });
   }
 
   if (path === "/api/admin/upcoming" && req.method === "POST") {
-    const p = parseFields(await readBody<Record<string, unknown>>(req), true);
+    const p = parseFields(await readBody<Record<string, unknown>>(req), null);
     if ("error" in p) return json({ error: p.error }, 400);
     const v = p.v;
     const r = await db.prepare("INSERT INTO upcoming_events (title, summary, details, starts_at, signups_open_at, signup_close_at, announcement_url, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
@@ -178,23 +190,28 @@ export async function handleUpcomingAdmin(req: Request, db: D1Database, path: st
     return r.ok ? json({ ok: true }) : json({ error: r.error }, 502);
   }
 
-  const m = path.match(/^\/api\/admin\/upcoming\/(\d+)(?:\/(announce|start))?$/);
+  const m = path.match(/^\/api\/admin\/upcoming\/(\d+)(?:\/(announce|start|reopen))?$/);
   if (!m) return json({ error: "Not found" }, 404);
   const id = Number(m[1]), action = m[2];
+  const q = new URL(req.url).searchParams;
   const ev = await db.prepare(`SELECT ${COLS} FROM upcoming_events WHERE id = ?`).bind(id).first<UpcomingRow>();
   if (!ev) return json({ error: "Event not found." }, 404);
+  type DiscordNote = { ok: boolean; error?: string };
+  const UNTRACKED = "The Discord post's id wasn't recorded, so the site can't change it. Edit or remove it in Discord by hand.";
 
   if (!action && req.method === "PUT") {
     if (ev.status !== "scheduled") return json({ error: "This event has already been started." }, 400);
-    const p = parseFields(await readBody<Record<string, unknown>>(req), false);
+    if (ev.sending) return json({ error: BUSY }, 409);
+    const p = parseFields(await readBody<Record<string, unknown>>(req), ev.startsAt);
     if ("error" in p) return json({ error: p.error }, 400);
     const v = p.v;
     await db.prepare("UPDATE upcoming_events SET title = ?, summary = ?, details = ?, starts_at = ?, signups_open_at = ?, signup_close_at = ?, announcement_url = ?, updated_at = datetime('now') WHERE id = ?")
       .bind(v.title, v.summary, v.details, v.startsAt, v.signupsOpenAt, v.signupCloseAt, v.announcementUrl, id).run();
     // Keep an existing Discord post in step with the edit (best effort: the save above already succeeded).
-    let discord: { ok: boolean; error?: string } | undefined;
+    let discord: DiscordNote | undefined;
     const mid = postId(ev);
-    if (mid && !wh.url) discord = { ok: false, error: "Discord isn't connected, so the Discord post wasn't changed." };
+    if (untracked(ev)) discord = { ok: false, error: UNTRACKED };
+    else if (mid && !wh.url) discord = { ok: false, error: "Discord isn't connected, so the Discord post wasn't changed." };
     else if (mid && wh.url) {
       const r = await hook(wh.url, "PATCH", buildAnnouncement(v, roleId, cx.origin).payload, mid);
       if (!r.ok && r.gone) await db.prepare("UPDATE upcoming_events SET discord_message_id = NULL WHERE id = ? AND discord_message_id = ?").bind(id, mid).run();
@@ -204,20 +221,34 @@ export async function handleUpcomingAdmin(req: Request, db: D1Database, path: st
   }
 
   if (!action && req.method === "DELETE") {
-    await db.prepare("DELETE FROM upcoming_events WHERE id = ?").bind(id).run();
-    let discord: { ok: boolean; error?: string } | undefined;
+    if (ev.sending) return json({ error: BUSY }, 409);
+    // Remove the Discord post FIRST: once the event row is gone, so is the only record of the post's id.
+    // A started event keeps its post (it announced an event that really happened).
+    let discord: DiscordNote | undefined;
     const mid = postId(ev);
-    if (ev.status === "scheduled" && mid && !wh.url) discord = { ok: false, error: "Discord isn't connected, so the Discord post is still up. Remove it by hand." };
-    else if (ev.status === "scheduled" && mid && wh.url) {
-      const r = await hook(wh.url, "DELETE", undefined, mid);
-      discord = r.ok || r.gone ? { ok: true } : { ok: false, error: r.error };
+    if (ev.status === "scheduled") {
+      if (untracked(ev)) discord = { ok: false, error: UNTRACKED };
+      else if (mid && !wh.url) discord = { ok: false, error: "Discord isn't connected, so the Discord post is still up. Remove it by hand." };
+      else if (mid && wh.url) {
+        const r = await hook(wh.url, "DELETE", undefined, mid);
+        if (!r.ok && !r.gone) {
+          // ?force=1: the host chose to delete the event anyway and remove the post by hand.
+          if (q.get("force") !== "1") return json({ error: `Couldn't remove the Discord post (${r.error}) Nothing was deleted.`, discordFailed: true }, 502);
+          discord = { ok: false, error: r.error };
+        } else discord = { ok: true };
+      }
     }
+    await db.prepare("DELETE FROM upcoming_events WHERE id = ?").bind(id).run();
     return json({ ok: true, ...(discord ? { discord } : {}) });
   }
 
   if (action === "announce" && req.method === "POST") {
     if (ev.status !== "scheduled") return json({ error: "This event has already been started." }, 400);
     if (!wh.url) return json({ error: "Discord isn't connected yet. Use Copy for Discord, or ask a Head to set up the webhook." }, 400);
+    if (ev.discordMessageId === UNKNOWN) return json({ error: "This event was already posted to Discord, but the post's id wasn't recorded, so it can't be updated from here. Edit it in Discord by hand." }, 409);
+    if (ev.sending) return json({ error: "Someone else is announcing this event right now. Refresh and check." }, 409);
+    // An unfinished earlier attempt may or may not have posted: only post again when the host has checked (?retry=1).
+    if (ev.discordMessageId === PENDING && q.get("retry") !== "1") return json({ error: STALE, stale: true }, 409);
     const a = buildAnnouncement(ev, roleId, cx.origin).payload;
     const mid = postId(ev);
     if (mid) {
@@ -226,27 +257,44 @@ export async function handleUpcomingAdmin(req: Request, db: D1Database, path: st
       if (!r.gone) return json({ error: r.error }, 502);
       // The old post was deleted in Discord: fall through and post a fresh one.
     }
-    // Claim the row first so two people announcing at once can't both post (a stale claim older than a minute is retaken).
-    const claim = await db.prepare(`UPDATE upcoming_events SET discord_message_id = '${PENDING}', updated_at = datetime('now') WHERE id = ? AND (discord_message_id IS ? OR (discord_message_id = '${PENDING}' AND updated_at < datetime('now', '-1 minute')))`).bind(id, mid).run();
+    // Claim the row first so two people announcing at once can't both post.
+    const claim = await db.prepare(`UPDATE upcoming_events SET discord_message_id = '${PENDING}', updated_at = datetime('now') WHERE id = ? AND status = 'scheduled' AND (discord_message_id IS ? OR (discord_message_id = '${PENDING}' AND updated_at < datetime('now', '-1 minute')))`).bind(id, mid).run();
     if (!claim.meta.changes) return json({ error: "Someone else is announcing this event right now. Refresh and check." }, 409);
     const r = await hook(wh.url, "POST", a);
     if (!r.ok) {
       await db.prepare(`UPDATE upcoming_events SET discord_message_id = NULL WHERE id = ? AND discord_message_id = '${PENDING}'`).bind(id).run();
       return json({ error: r.error }, 502);
     }
-    await db.prepare("UPDATE upcoming_events SET discord_message_id = ?, updated_at = datetime('now') WHERE id = ?").bind(r.id, id).run();
-    return json({ ok: true, posted: true });
+    // Only save over our own claim. If it's gone (the event was deleted or changed meanwhile), take the post back down.
+    const saved = await db.prepare(`UPDATE upcoming_events SET discord_message_id = ?, updated_at = datetime('now') WHERE id = ? AND discord_message_id = '${PENDING}'`).bind(r.id ?? UNKNOWN, id).run();
+    if (!saved.meta.changes) {
+      if (r.id) await hook(wh.url, "DELETE", undefined, r.id);
+      return json({ error: "The event changed while it was being posted, so the post was taken down. Refresh and try again." }, 409);
+    }
+    return json({ ok: true, posted: true, ...(r.id ? {} : { warning: "Posted, but Discord didn't send back the post's id, so the site can't edit or delete it later." }) });
   }
 
   if (action === "start" && req.method === "POST") {
     if (ev.status !== "scheduled") return json({ error: "This event has already been started." }, 400);
     if (await getTournament(db)) return json({ error: "A tournament already exists. Only one at a time: finish or clear it first." }, 409);
-    const v = validateConfig({ ...DEFAULT_CONFIG, description: [ev.summary, ev.details].filter(Boolean).join("\n\n"), startTime: ev.startsAt, signupClose: ev.signupCloseAt }, []);
+    // Times that have already passed aren't carried over (signups would close the moment they opened): Setup asks for new ones.
+    const now = Date.now();
+    const startPast = Date.parse(ev.startsAt) <= now, closePast = !!ev.signupCloseAt && Date.parse(ev.signupCloseAt) <= now;
+    const v = validateConfig({ ...DEFAULT_CONFIG, description: [ev.summary, ev.details].filter(Boolean).join("\n\n"), startTime: startPast ? null : ev.startsAt, signupClose: closePast || startPast ? null : ev.signupCloseAt }, []);
     if ("error" in v) return json({ error: v.error }, 400);
     // OR IGNORE: if another request created the tournament first, say so instead of failing.
     const made = await db.prepare("INSERT OR IGNORE INTO tournament (id, name, status, config) VALUES (1, ?, 'draft', ?)").bind(ev.title, JSON.stringify(v.cfg)).run();
     if (!made.meta.changes) return json({ error: "A tournament already exists. Only one at a time: finish or clear it first." }, 409);
     await db.prepare("UPDATE upcoming_events SET status = 'started', updated_at = datetime('now') WHERE id = ?").bind(id).run();
+    const cleared = startPast ? "The start time had passed" : closePast ? "The signups close time had passed" : null;
+    return json({ ok: true, ...(cleared ? { note: `${cleared}, so it wasn't copied. Set new times in Setup before opening signups.` } : {}) });
+  }
+
+  // A started event whose draft was deleted (or never run) can go back to the upcoming list and be managed again.
+  if (action === "reopen" && req.method === "POST") {
+    if (ev.status !== "started") return json({ error: "This event hasn't been started." }, 400);
+    if (await getTournament(db)) return json({ error: "A tournament exists. Clear it first, then return this event to the upcoming list." }, 409);
+    await db.prepare("UPDATE upcoming_events SET status = 'scheduled', updated_at = datetime('now') WHERE id = ? AND status = 'started'").bind(id).run();
     return json({ ok: true });
   }
 

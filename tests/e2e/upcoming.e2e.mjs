@@ -18,6 +18,7 @@ const mock = http.createServer((req, res) => {
     seen.push({ method: req.method, url: req.url, body: b ? JSON.parse(b) : null });
     if (mode === "fail") { res.writeHead(500); return res.end("{}"); }
     if (mode === "gone" && req.method === "PATCH") { res.writeHead(404); return res.end("{}"); }
+    if (mode === "noid" && req.method === "POST") { res.writeHead(200, { "Content-Type": "application/json" }); return res.end("{}"); } // accepted, but no id came back
     if (mode === "nohook" && req.method === "PATCH") { res.writeHead(404, { "Content-Type": "application/json" }); return res.end(JSON.stringify({ code: 10015 })); } // Unknown Webhook
     res.writeHead(req.method === "DELETE" ? 204 : 200, { "Content-Type": "application/json" });
     res.end(req.method === "DELETE" ? "" : JSON.stringify({ id: String(req.method === "POST" ? nextId++ : nextId - 1) }));
@@ -51,6 +52,7 @@ await bad({ startsAt: new Date(Date.now() - 3600e3).toISOString() }, /past/i, "a
 await bad({ startsAt: at(3, 11), signupsOpenAt: null, signupCloseAt: null }, /12:00 PM/, "a start before 12 PM ET");
 await bad({ signupCloseAt: at(4, 19) }, /close before/i, "signups closing after the start");
 await bad({ signupsOpenAt: at(4, 19) }, /open before/i, "signups opening after they close");
+await bad({ signupsOpenAt: at(3, 19), signupCloseAt: at(3, 19) }, /open before they close/i, "signups opening and closing at the same minute");
 await bad({ announcementUrl: "https://evil.example/x" }, /Discord message link/, "a non-Discord link");
 await bad({ announcementUrl: "javascript:alert(1)" }, /Discord message link/, "a javascript: link");
 ok(sql("SELECT COUNT(*) n FROM upcoming_events")[0].n === 0, "nothing saved by the rejected requests");
@@ -128,8 +130,10 @@ sql(`UPDATE upcoming_events SET updated_at = datetime('now', '-5 minutes') WHERE
 adm = await call(MEMBER, "GET", "/api/admin/upcoming");
 ok(adm.events.find((e) => e.id === c3.id).announced === false, "a pending claim isn't shown as announced");
 seen.length = 0;
-const re = await call(MEMBER, "POST", `/api/admin/upcoming/${c3.id}/announce`);
-ok(re.ok && re.posted && seen.filter((x) => x.method === "POST").length === 1, "a stale claim is retaken and posts", re);
+const st0 = await call(MEMBER, "POST", `/api/admin/upcoming/${c3.id}/announce`);
+ok(st0.status === 409 && st0.stale === true && seen.length === 0, "an unfinished earlier attempt: asks the host to check the channel instead of posting again", st0);
+const re = await call(MEMBER, "POST", `/api/admin/upcoming/${c3.id}/announce?retry=1`);
+ok(re.ok && re.posted && seen.filter((x) => x.method === "POST").length === 1, "after checking (retry), it posts", re);
 await call(MEMBER, "DELETE", `/api/admin/upcoming/${c3.id}`);
 
 // ===== start =====
@@ -149,13 +153,90 @@ ok(del.ok && last()?.method === "DELETE" && last().url.includes("/messages/557")
 ok((await call(PLAYER, "GET", "/api/upcoming")).events.length === 0, "public list empty after delete");
 ok((await call(MEMBER, "DELETE", `/api/admin/upcoming/${e1}`)).status === 404, "deleting again: not found");
 
+
+// ===== second review round =====
+sql("DELETE FROM tournament");
+const mk = async (o = {}) => (await call(HEAD, "POST", "/api/admin/upcoming", ev({ signupsOpenAt: null, ...o }))).id;
+const msgOf = (id) => sql(`SELECT discord_message_id m FROM upcoming_events WHERE id = ${id}`)[0]?.m;
+// 6. editing can't move the start into the past, but an event already past its start can still be edited
+{
+  const id = await mk({ title: "Past check" });
+  const r = await call(MEMBER, "PUT", `/api/admin/upcoming/${id}`, ev({ title: "Past check", signupsOpenAt: null, startsAt: at(-1, 20), signupCloseAt: at(-1, 19) }));
+  ok(r.status === 400 && /past/.test(r.error), "edit: moving the start into the past is refused", r);
+  sql(`UPDATE upcoming_events SET starts_at = '${at(-1, 20)}', signup_close_at = NULL WHERE id = ${id}`);
+  const r2 = await call(MEMBER, "PUT", `/api/admin/upcoming/${id}`, { title: "Past check renamed", startsAt: at(-1, 20) });
+  ok(r2.ok, "edit: an event already past its start can still be renamed", r2);
+  await call(MEMBER, "DELETE", `/api/admin/upcoming/${id}`);
+}
+// 1. while a post is being sent, edit and delete wait
+{
+  const id = await mk({ title: "Busy" });
+  sql(`UPDATE upcoming_events SET discord_message_id = 'pending', updated_at = datetime('now') WHERE id = ${id}`);
+  const pu = await call(MEMBER, "PUT", `/api/admin/upcoming/${id}`, ev({ title: "Busy 2", signupsOpenAt: null }));
+  const de = await call(MEMBER, "DELETE", `/api/admin/upcoming/${id}`);
+  ok(pu.status === 409 && de.status === 409 && sql(`SELECT title t FROM upcoming_events WHERE id = ${id}`)[0]?.t === "Busy", "edit and delete are refused (409) while the post is being sent", [pu, de]);
+  sql(`UPDATE upcoming_events SET discord_message_id = NULL WHERE id = ${id}`);
+  await call(MEMBER, "DELETE", `/api/admin/upcoming/${id}`);
+}
+// 2. delete removes the Discord post first; if Discord fails, nothing is deleted unless forced
+{
+  const id = await mk({ title: "Delete order" });
+  await call(MEMBER, "POST", `/api/admin/upcoming/${id}/announce`);
+  const mid = msgOf(id);
+  mode = "fail"; seen.length = 0;
+  const d1 = await call(MEMBER, "DELETE", `/api/admin/upcoming/${id}`);
+  ok(d1.status === 502 && d1.discordFailed && msgOf(id) === mid, "Discord fails on delete: the event and its post id are kept", d1);
+  const d2 = await call(MEMBER, "DELETE", `/api/admin/upcoming/${id}?force=1`);
+  ok(d2.ok && d2.discord?.ok === false && msgOf(id) === undefined, "delete anyway (force): event removed, the failure is reported", d2);
+  mode = "ok";
+}
+// 4. Discord accepted the post but sent no id: marked as posted, never posted twice
+{
+  const id = await mk({ title: "No id" });
+  mode = "noid"; seen.length = 0;
+  const a1 = await call(MEMBER, "POST", `/api/admin/upcoming/${id}/announce`);
+  mode = "ok";
+  ok(a1.ok && a1.posted && /id/.test(a1.warning ?? "") && msgOf(id) === "unknown", "no id from Discord: posted, with a warning", a1);
+  const row = (await call(MEMBER, "GET", "/api/admin/upcoming")).events.find((e) => e.id === id);
+  ok(row.announced === true, "no id from Discord: still shown as announced");
+  seen.length = 0;
+  const a2 = await call(MEMBER, "POST", `/api/admin/upcoming/${id}/announce`);
+  ok(a2.status === 409 && seen.length === 0, "no id from Discord: announcing again is refused (no second ping)", a2);
+  const e2 = await call(MEMBER, "PUT", `/api/admin/upcoming/${id}`, ev({ title: "No id 2", signupsOpenAt: null }));
+  ok(e2.ok && e2.discord?.ok === false && /by hand/.test(e2.discord.error), "no id from Discord: edits save and say to fix the post by hand", e2);
+  const d = await call(MEMBER, "DELETE", `/api/admin/upcoming/${id}`);
+  ok(d.ok && d.discord?.ok === false, "no id from Discord: delete works and says to remove the post by hand", d);
+}
+// 5. starting late doesn't copy times that have passed
+{
+  const id = await mk({ title: "Late start" });
+  sql(`UPDATE upcoming_events SET signup_close_at = '${new Date(Date.now() - 3600e3).toISOString()}' WHERE id = ${id}`);
+  const r = await call(MEMBER, "POST", `/api/admin/upcoming/${id}/start`);
+  const t = await call(HEAD, "GET", "/api/tournament");
+  ok(r.ok && /Setup/.test(r.note ?? "") && t.config.signupClose === null && t.config.startTime, "start with a past signup close: close left blank for Setup, start kept, note shown", [r, t.config.signupClose]);
+  // 3. a started event can come back once its draft is gone
+  ok((await call(MEMBER, "POST", `/api/admin/upcoming/${id}/reopen`)).status === 409, "back to upcoming: refused while a tournament exists");
+  sql("DELETE FROM tournament");
+  const ro = await call(MEMBER, "POST", `/api/admin/upcoming/${id}/reopen`);
+  ok(ro.ok && sql(`SELECT status s FROM upcoming_events WHERE id = ${id}`)[0].s === "scheduled", "back to upcoming: the event is scheduled again", ro);
+  const ed = await call(MEMBER, "PUT", `/api/admin/upcoming/${id}`, ev({ title: "Late start again", signupsOpenAt: null }));
+  ok(ed.ok, "back to upcoming: it can be edited again", ed);
+  // a started event can be deleted, and its Discord post is left alone
+  await call(MEMBER, "POST", `/api/admin/upcoming/${id}/announce`);
+  await call(MEMBER, "POST", `/api/admin/upcoming/${id}/start`);
+  seen.length = 0;
+  const d = await call(MEMBER, "DELETE", `/api/admin/upcoming/${id}`);
+  ok(d.ok && seen.length === 0 && msgOf(id) === undefined, "deleting a started event: removed from the list, its Discord post untouched", [d, seen]);
+  sql("DELETE FROM tournament");
+}
+
 // ===== grace window and audit =====
 sql(`INSERT INTO upcoming_events (title, starts_at) VALUES ('Just started', '${new Date(Date.now() - 3600e3).toISOString()}'), ('Long ago', '${new Date(Date.now() - 9 * 3600e3).toISOString()}')`);
 ok((await call(PLAYER, "GET", "/api/upcoming")).events.map((e) => e.title).join() === "Just started", "stays listed for a few hours after its start time, then drops off");
 const aud = (await call(HEAD, "GET", "/api/admin/audit")).entries ?? [];
 const acts = aud.map((a) => a.action);
 ok(aud.some((a) => a.action === "Removed an upcoming event" && /^Friday Cup/.test(a.detail ?? "")), "deleting an event: the audit log keeps its title", aud.filter((a) => /Removed/.test(a.action)));
-ok(["Added an upcoming event", "Announced an upcoming event to Discord", "Edited an upcoming event", "Started an upcoming event", "Removed an upcoming event", "Sent a Discord test message", "Set the Discord announcement role"].every((a) => acts.includes(a)), "every change is in the audit log", acts.slice(0, 12));
+ok(["Added an upcoming event", "Announced an upcoming event to Discord", "Edited an upcoming event", "Started an upcoming event", "Removed an upcoming event", "Sent a Discord test message", "Set the Discord announcement role", "Returned an event to the upcoming list"].every((a) => acts.includes(a)), "every change is in the audit log", acts.slice(0, 12));
 
 clean();
 sql("DELETE FROM admins WHERE discord_id = '998000000000000007'");
