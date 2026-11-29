@@ -43,14 +43,20 @@ export function buildAnnouncement(ev: Pick<UpcomingRow, "title" | "summary" | "d
     // Only the one configured role can be pinged; never @everyone or users.
     allowed_mentions: { parse: [] as string[], roles: roleId ? [roleId] : [] },
   };
-  const text = [
+  const MAX_TEXT = 1990; // Discord rejects messages over 2000 characters
+  const compose = (details: string) => [
     `${ping ? ping + "\n" : ""}**${ev.title}**`,
-    ev.summary, ev.details,
+    ev.summary, details,
     `Starts: ${when(ev.startsAt)}`,
     ...(ev.signupsOpenAt ? [`Signups open: ${when(ev.signupsOpenAt)}`] : []),
     ...(ev.signupCloseAt ? [`Signups close: ${when(ev.signupCloseAt)}`] : []),
     `Sign up here: ${siteUrl}`,
   ].filter(Boolean).join("\n\n");
+  let text = compose(ev.details);
+  if (text.length > MAX_TEXT) { // cut the details (the only long, optional part) so the whole post fits
+    const keep = Math.max(0, ev.details.length - (text.length - MAX_TEXT) - 1);
+    text = compose(keep > 0 ? ev.details.slice(0, keep).trimEnd() + "…" : "");
+  }
   return { payload, text };
 }
 
@@ -85,7 +91,12 @@ async function hook(url: string, method: "POST" | "PATCH" | "DELETE", payload?: 
   try {
     const r = await fetch(target, { method, headers: payload ? { "Content-Type": "application/json" } : undefined, body: payload ? JSON.stringify(payload) : undefined, signal: AbortSignal.timeout(8000) });
     if (r.status === 429) return { ok: false, error: "Discord is rate limiting this. Try again in a minute." };
-    if (r.status === 404) return { ok: false, gone: true, error: messageId ? "That Discord post no longer exists." : "Discord says the webhook no longer exists. A Head needs to set up a new one." };
+    if (r.status === 404) {
+      // 10015 = Unknown Webhook (the webhook itself is gone); anything else on a message call means the post is gone.
+      const code = Number(((await r.json().catch(() => ({}))) as { code?: number }).code);
+      const hookGone = !messageId || code === 10015;
+      return hookGone ? { ok: false, error: "Discord says the webhook no longer exists. A Head needs to set up a new one." } : { ok: false, gone: true, error: "That Discord post no longer exists." };
+    }
     if (!r.ok) return { ok: false, error: `Discord refused the request (${r.status}).` };
     let id: string | null = null;
     if (method !== "DELETE") { try { id = String(((await r.json()) as { id?: string }).id ?? "") || null; } catch { /* no body */ } }
@@ -94,6 +105,10 @@ async function hook(url: string, method: "POST" | "PATCH" | "DELETE", payload?: 
     return { ok: false, error: "Couldn't reach Discord. Try again shortly." };
   }
 }
+
+/** discord_message_id holds "pending" while one request is posting, so two staff can't both post the same announcement. */
+const PENDING = "pending";
+const postId = (e: Pick<UpcomingRow, "discordMessageId">) => (e.discordMessageId && e.discordMessageId !== PENDING ? e.discordMessageId : null);
 
 const roleOf = async (db: D1Database) => (await db.prepare("SELECT announce_role_id AS r FROM settings WHERE id = 1").first<{ r: string | null }>())?.r ?? null;
 
@@ -136,7 +151,7 @@ export async function handleUpcomingAdmin(req: Request, db: D1Database, path: st
 
   if (path === "/api/admin/upcoming" && req.method === "GET") {
     const { results } = await db.prepare(`SELECT ${COLS} FROM upcoming_events ORDER BY (status = 'scheduled') DESC, CASE WHEN status = 'scheduled' THEN starts_at END, id DESC LIMIT 40`).all<UpcomingRow>();
-    const events = results.map((e) => ({ ...e, announced: !!e.discordMessageId, discordText: buildAnnouncement(e, roleId, cx.origin).text }));
+    const events = results.map((e) => ({ ...e, announced: !!postId(e), discordText: buildAnnouncement(e, roleId, cx.origin).text }));
     return json({ events, connection: { webhook: wh.state, roleId }, tournamentExists: !!(await getTournament(db)) });
   }
 
@@ -178,9 +193,11 @@ export async function handleUpcomingAdmin(req: Request, db: D1Database, path: st
       .bind(v.title, v.summary, v.details, v.startsAt, v.signupsOpenAt, v.signupCloseAt, v.announcementUrl, id).run();
     // Keep an existing Discord post in step with the edit (best effort: the save above already succeeded).
     let discord: { ok: boolean; error?: string } | undefined;
-    if (ev.discordMessageId && wh.url) {
-      const r = await hook(wh.url, "PATCH", buildAnnouncement(v, roleId, cx.origin).payload, ev.discordMessageId);
-      if (!r.ok && r.gone) await db.prepare("UPDATE upcoming_events SET discord_message_id = NULL WHERE id = ?").bind(id).run();
+    const mid = postId(ev);
+    if (mid && !wh.url) discord = { ok: false, error: "Discord isn't connected, so the Discord post wasn't changed." };
+    else if (mid && wh.url) {
+      const r = await hook(wh.url, "PATCH", buildAnnouncement(v, roleId, cx.origin).payload, mid);
+      if (!r.ok && r.gone) await db.prepare("UPDATE upcoming_events SET discord_message_id = NULL WHERE id = ? AND discord_message_id = ?").bind(id, mid).run();
       discord = r.ok ? { ok: true } : { ok: false, error: r.error };
     }
     return json({ ok: true, ...(discord ? { discord } : {}) });
@@ -189,8 +206,10 @@ export async function handleUpcomingAdmin(req: Request, db: D1Database, path: st
   if (!action && req.method === "DELETE") {
     await db.prepare("DELETE FROM upcoming_events WHERE id = ?").bind(id).run();
     let discord: { ok: boolean; error?: string } | undefined;
-    if (ev.status === "scheduled" && ev.discordMessageId && wh.url) {
-      const r = await hook(wh.url, "DELETE", undefined, ev.discordMessageId);
+    const mid = postId(ev);
+    if (ev.status === "scheduled" && mid && !wh.url) discord = { ok: false, error: "Discord isn't connected, so the Discord post is still up. Remove it by hand." };
+    else if (ev.status === "scheduled" && mid && wh.url) {
+      const r = await hook(wh.url, "DELETE", undefined, mid);
       discord = r.ok || r.gone ? { ok: true } : { ok: false, error: r.error };
     }
     return json({ ok: true, ...(discord ? { discord } : {}) });
@@ -200,14 +219,21 @@ export async function handleUpcomingAdmin(req: Request, db: D1Database, path: st
     if (ev.status !== "scheduled") return json({ error: "This event has already been started." }, 400);
     if (!wh.url) return json({ error: "Discord isn't connected yet. Use Copy for Discord, or ask a Head to set up the webhook." }, 400);
     const a = buildAnnouncement(ev, roleId, cx.origin).payload;
-    if (ev.discordMessageId) {
-      const r = await hook(wh.url, "PATCH", a, ev.discordMessageId);
+    const mid = postId(ev);
+    if (mid) {
+      const r = await hook(wh.url, "PATCH", a, mid);
       if (r.ok) return json({ ok: true, updated: true });
       if (!r.gone) return json({ error: r.error }, 502);
       // The old post was deleted in Discord: fall through and post a fresh one.
     }
+    // Claim the row first so two people announcing at once can't both post (a stale claim older than a minute is retaken).
+    const claim = await db.prepare(`UPDATE upcoming_events SET discord_message_id = '${PENDING}', updated_at = datetime('now') WHERE id = ? AND (discord_message_id IS ? OR (discord_message_id = '${PENDING}' AND updated_at < datetime('now', '-1 minute')))`).bind(id, mid).run();
+    if (!claim.meta.changes) return json({ error: "Someone else is announcing this event right now. Refresh and check." }, 409);
     const r = await hook(wh.url, "POST", a);
-    if (!r.ok) return json({ error: r.error }, 502);
+    if (!r.ok) {
+      await db.prepare(`UPDATE upcoming_events SET discord_message_id = NULL WHERE id = ? AND discord_message_id = '${PENDING}'`).bind(id).run();
+      return json({ error: r.error }, 502);
+    }
     await db.prepare("UPDATE upcoming_events SET discord_message_id = ?, updated_at = datetime('now') WHERE id = ?").bind(r.id, id).run();
     return json({ ok: true, posted: true });
   }
@@ -217,10 +243,10 @@ export async function handleUpcomingAdmin(req: Request, db: D1Database, path: st
     if (await getTournament(db)) return json({ error: "A tournament already exists. Only one at a time: finish or clear it first." }, 409);
     const v = validateConfig({ ...DEFAULT_CONFIG, description: [ev.summary, ev.details].filter(Boolean).join("\n\n"), startTime: ev.startsAt, signupClose: ev.signupCloseAt }, []);
     if ("error" in v) return json({ error: v.error }, 400);
-    await db.batch([
-      db.prepare("INSERT INTO tournament (id, name, status, config) VALUES (1, ?, 'draft', ?)").bind(ev.title, JSON.stringify(v.cfg)),
-      db.prepare("UPDATE upcoming_events SET status = 'started', updated_at = datetime('now') WHERE id = ?").bind(id),
-    ]);
+    // OR IGNORE: if another request created the tournament first, say so instead of failing.
+    const made = await db.prepare("INSERT OR IGNORE INTO tournament (id, name, status, config) VALUES (1, ?, 'draft', ?)").bind(ev.title, JSON.stringify(v.cfg)).run();
+    if (!made.meta.changes) return json({ error: "A tournament already exists. Only one at a time: finish or clear it first." }, 409);
+    await db.prepare("UPDATE upcoming_events SET status = 'started', updated_at = datetime('now') WHERE id = ?").bind(id).run();
     return json({ ok: true });
   }
 

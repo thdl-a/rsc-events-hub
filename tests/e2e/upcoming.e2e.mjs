@@ -18,6 +18,7 @@ const mock = http.createServer((req, res) => {
     seen.push({ method: req.method, url: req.url, body: b ? JSON.parse(b) : null });
     if (mode === "fail") { res.writeHead(500); return res.end("{}"); }
     if (mode === "gone" && req.method === "PATCH") { res.writeHead(404); return res.end("{}"); }
+    if (mode === "nohook" && req.method === "PATCH") { res.writeHead(404, { "Content-Type": "application/json" }); return res.end(JSON.stringify({ code: 10015 })); } // Unknown Webhook
     res.writeHead(req.method === "DELETE" ? 204 : 200, { "Content-Type": "application/json" });
     res.end(req.method === "DELETE" ? "" : JSON.stringify({ id: String(req.method === "POST" ? nextId++ : nextId - 1) }));
   });
@@ -103,13 +104,41 @@ const ed2 = await call(MEMBER, "PUT", `/api/admin/upcoming/${e1}`, ev({ title: "
 ok(ed2.ok && ed2.discord?.ok === false && sql(`SELECT title t FROM upcoming_events WHERE id = ${e1}`)[0].t === "Friday Cup III", "Discord failure on edit: the edit is still saved, the problem is reported", ed2);
 mode = "ok";
 
+// ===== fixes from the code review =====
+mode = "nohook";
+const ed3 = await call(MEMBER, "PUT", `/api/admin/upcoming/${e1}`, ev({ title: "Friday Cup IV" }));
+ok(ed3.ok && ed3.discord?.ok === false && /webhook no longer exists/.test(ed3.discord.error) && sql(`SELECT discord_message_id m FROM upcoming_events WHERE id = ${e1}`)[0].m === "557", "deleted webhook is reported as that, and the post link is kept", ed3);
+mode = "ok";
+// the copy text always fits Discord's 2000 characters, even with every field at its maximum
+const big = await call(MEMBER, "POST", "/api/admin/upcoming", ev({ title: "T".repeat(100), summary: "s".repeat(200), details: "d".repeat(1500), startsAt: at(7, 20), signupsOpenAt: at(2, 18), signupCloseAt: at(7, 19) }));
+adm = await call(MEMBER, "GET", "/api/admin/upcoming");
+const bigText = adm.events.find((e) => e.id === big.id).discordText;
+ok(bigText.length <= 2000 && bigText.includes("<@&") && bigText.includes("Sign up here: ") && bigText.includes("…"), `max-length event: copy text is ${bigText.length} characters (limit 2000), details trimmed`, bigText.length);
+await call(MEMBER, "DELETE", `/api/admin/upcoming/${big.id}`);
+// two people announcing at once: only one post goes out
+const c3 = await call(HEAD, "POST", "/api/admin/upcoming", ev({ title: "Race Cup", startsAt: at(6, 20), signupsOpenAt: null, signupCloseAt: at(6, 19) }));
+seen.length = 0;
+const [r1, r2] = await Promise.all([call(MEMBER, "POST", `/api/admin/upcoming/${c3.id}/announce`), call(HEAD, "POST", `/api/admin/upcoming/${c3.id}/announce`)]);
+const stored = sql(`SELECT discord_message_id m FROM upcoming_events WHERE id = ${c3.id}`)[0].m;
+ok(seen.filter((x) => x.method === "POST").length === 1 && (r1.ok || r2.ok) && stored && stored !== "pending", "simultaneous announce: one Discord post, id stored", [r1, r2, stored, seen.map((x) => x.method)]);
+// a claim left behind by a crashed request: fresh = refuse, stale = retaken; never shown as announced
+sql(`UPDATE upcoming_events SET discord_message_id = 'pending', updated_at = datetime('now') WHERE id = ${c3.id}`);
+ok((await call(MEMBER, "POST", `/api/admin/upcoming/${c3.id}/announce`)).status === 409, "a fresh claim blocks a second announce (409)");
+sql(`UPDATE upcoming_events SET updated_at = datetime('now', '-5 minutes') WHERE id = ${c3.id}`);
+adm = await call(MEMBER, "GET", "/api/admin/upcoming");
+ok(adm.events.find((e) => e.id === c3.id).announced === false, "a pending claim isn't shown as announced");
+seen.length = 0;
+const re = await call(MEMBER, "POST", `/api/admin/upcoming/${c3.id}/announce`);
+ok(re.ok && re.posted && seen.filter((x) => x.method === "POST").length === 1, "a stale claim is retaken and posts", re);
+await call(MEMBER, "DELETE", `/api/admin/upcoming/${c3.id}`);
+
 // ===== start =====
 const st = await call(MEMBER, "POST", `/api/admin/upcoming/${c2.id}/start`);
 const tv = await call(HEAD, "GET", "/api/tournament");
 ok(st.ok && tv.exists && tv.name === "Earlier Event" && tv.status === "draft" && tv.config.startTime === (await call(HEAD, "GET", "/api/admin/upcoming")).events.find((e) => e.id === c2.id).startsAt && /3v3/.test(tv.config.description), "start: draft tournament created from the event", tv.config);
 ok((await call(MEMBER, "POST", `/api/admin/upcoming/${c2.id}/start`)).status === 400, "start: can't start twice");
 ok((await call(MEMBER, "POST", `/api/admin/upcoming/${e1}/start`)).status === 409, "start: refused while a tournament exists");
-ok((await call(PLAYER, "GET", "/api/upcoming")).events.map((e) => e.title).join() === "Friday Cup III", "started event leaves the public list");
+ok((await call(PLAYER, "GET", "/api/upcoming")).events.map((e) => e.title).join() === "Friday Cup IV", "started event leaves the public list");
 ok((await call(MEMBER, "PUT", `/api/admin/upcoming/${c2.id}`, ev())).status === 400, "a started event can't be edited");
 ok((await call(MEMBER, "POST", `/api/admin/upcoming/${c2.id}/announce`)).status === 400, "a started event can't be announced");
 
@@ -125,6 +154,7 @@ sql(`INSERT INTO upcoming_events (title, starts_at) VALUES ('Just started', '${n
 ok((await call(PLAYER, "GET", "/api/upcoming")).events.map((e) => e.title).join() === "Just started", "stays listed for a few hours after its start time, then drops off");
 const aud = (await call(HEAD, "GET", "/api/admin/audit")).entries ?? [];
 const acts = aud.map((a) => a.action);
+ok(aud.some((a) => a.action === "Removed an upcoming event" && /^Friday Cup/.test(a.detail ?? "")), "deleting an event: the audit log keeps its title", aud.filter((a) => /Removed/.test(a.action)));
 ok(["Added an upcoming event", "Announced an upcoming event to Discord", "Edited an upcoming event", "Started an upcoming event", "Removed an upcoming event", "Sent a Discord test message", "Set the Discord announcement role"].every((a) => acts.includes(a)), "every change is in the audit log", acts.slice(0, 12));
 
 clean();

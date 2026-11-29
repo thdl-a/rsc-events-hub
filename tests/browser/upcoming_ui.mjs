@@ -83,6 +83,19 @@ for (const [w, label] of [[1300, "desktop"], [375, "phone"]]) {
   await pg.close();
 }
 
+// A signup-close time of 11:45 PM shows in the edit form (it used to come up blank).
+{
+  const late = await api("POST", "/api/admin/upcoming", { title: "Late close", startsAt: at(7, 13), signupCloseAt: at(6, 23.75) });
+  const pg = await open("/admin", 1300, HEAD, () => localStorage.setItem("rscev_admintab", "events"));
+  ok(late.ok, "event with an 11:45 PM signup close created", late);
+  await pg.click(`[data-upedit="${late.id}"]`);
+  await new Promise((r) => setTimeout(r, 800));
+  const t = await pg.$eval("#upCloseT", (sel) => ({ v: sel.value, label: sel.selectedOptions[0]?.textContent }));
+  ok(t.v === "23:45" && t.label === "11:45 PM", "edit form shows a signups-close time of 11:45 PM", t);
+  await pg.close();
+  await api("DELETE", `/api/admin/upcoming/${late.id}`);
+}
+
 ok(!errs.length, "no JS errors", errs);
 await api("DELETE", `/api/admin/upcoming/${a.id}`); await api("DELETE", `/api/admin/upcoming/${b.id}`);
 await br.close();

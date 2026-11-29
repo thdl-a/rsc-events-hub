@@ -47,7 +47,7 @@ const MEMBER_OK: [string, RegExp][] = [
 const memberMay = (method: string, path: string) => MEMBER_OK.some(([m, re]) => m === method && re.test(path));
 
 /** One line for the audit log. */
-async function describe(db: D1Database, method: string, path: string, b: Record<string, unknown> | null): Promise<{ action: string; detail: string | null }> {
+async function describe(db: D1Database, method: string, path: string, b: Record<string, unknown> | null, deletedTitle: string | null = null): Promise<{ action: string; detail: string | null }> {
   const x = b ?? {};
   const names = async (sid: string) => {
     const r = await db.prepare("SELECT ta.name AS a, tb.name AS b FROM series s LEFT JOIN teams ta ON ta.id = s.team_a LEFT JOIN teams tb ON tb.id = s.team_b WHERE s.id = ?").bind(Number(sid)).first<{ a: string | null; b: string | null }>();
@@ -65,7 +65,7 @@ async function describe(db: D1Database, method: string, path: string, b: Record<
   if (path === "/api/admin/upcoming/test") return { action: "Sent a Discord test message", detail: null };
   if ((m = path.match(/^\/api\/admin\/upcoming\/(\d+)(?:\/(announce|start))?$/))) {
     const e = await db.prepare("SELECT title FROM upcoming_events WHERE id = ?").bind(Number(m[1])).first<{ title: string }>();
-    const label = e?.title ?? `event ${m[1]}`;
+    const label = e?.title ?? deletedTitle ?? `event ${m[1]}`;
     return { action: m[2] === "announce" ? "Announced an upcoming event to Discord" : m[2] === "start" ? "Started an upcoming event" : method === "DELETE" ? "Removed an upcoming event" : "Edited an upcoming event", detail: label };
   }
   if (path === "/api/admin/tournament/status") return { action: "Changed tournament status", detail: String(x.status ?? "") };
@@ -205,10 +205,13 @@ export async function handleAdmin(req: Request, db: D1Database, session: Session
 
   // Read before routing: clearing a test event removes the tournament row.
   const isTest = req.method !== "GET" && !!(await db.prepare("SELECT 1 FROM tournament WHERE json_extract(config, '$.test') = 1").first());
+  // A deleted upcoming event is gone by the time the audit line is written, so read its title first.
+  const upDel = req.method === "DELETE" ? path.match(/^\/api\/admin\/upcoming\/(\d+)$/) : null;
+  const deletedTitle = upDel ? (await db.prepare("SELECT title FROM upcoming_events WHERE id = ?").bind(Number(upDel[1])).first<{ title: string }>())?.title ?? null : null;
   const res = await route(req, db, session, role, path, extra);
   if (req.method !== "GET" && res.status < 400 && !(path === "/api/admin/audit" && req.method === "DELETE")) { // clearing writes its own entry
     try {
-      const d = await describe(db, req.method, path, body);
+      const d = await describe(db, req.method, path, body, deletedTitle);
       await db.prepare("INSERT INTO audit_log (discord_id, name, role, action, detail) VALUES (?, ?, ?, ?, ?)").bind(session.discordId, session.username, role, (isTest ? "[TEST] " : "") + d.action, d.detail).run();
     } catch { /* never fail the action because logging failed */ }
   }

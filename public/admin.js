@@ -270,10 +270,12 @@ function etPicker(id, iso, fromMin = 0) {
   let date = "", hm = "";
   if (iso) { const p = etParts(Math.round(Date.parse(iso) / 900000) * 900000); date = `${p.year}-${p.month}-${p.day}`; hm = `${p.hour}:${p.minute}`; }
   const opts = [`<option value="">Time…</option>`];
-  for (let m = fromMin; m <= 1410; m += 15) {
+  const label = (h, mm) => `${h % 12 || 12}:${pad(mm)} ${h < 12 ? "AM" : "PM"}`;
+  for (let m = fromMin; m <= (fromMin === 0 ? 1425 : 1410); m += 15) { // signup times may go to 11:45 PM; the start stays 12:00 PM to 11:30 PM
     const h = Math.floor(m / 60), v = `${pad(h)}:${pad(m % 60)}`;
-    opts.push(`<option value="${v}" ${v === hm ? "selected" : ""}>${h % 12 || 12}:${pad(m % 60)} ${h < 12 ? "AM" : "PM"}</option>`);
+    opts.push(`<option value="${v}" ${v === hm ? "selected" : ""}>${label(h, m % 60)}</option>`);
   }
+  if (hm && !opts.some((o) => o.includes(`value="${hm}"`))) opts.push(`<option value="${hm}" selected>${label(Number(hm.slice(0, 2)), Number(hm.slice(3)))}</option>`); // a saved time outside the menu still shows
   return `<div class="row" style="flex-wrap:nowrap"><input id="${id}D" type="date" value="${date}" aria-label="Date"><select id="${id}T" aria-label="Time" style="flex:0 0 7.5rem">${opts.join("")}</select></div>`;
 }
 
@@ -305,7 +307,7 @@ function eventsTab(up, t) {
       ${f("Discord announcement link <span class='muted'>(optional)</span>", `<input id="upLink" value="${esc(cur?.announcementUrl ?? "")}" placeholder="https://discord.com/channels/…">`)}
     </div>
     <div class="row" style="margin-top:8px"><button class="primary" id="upSave">${cur ? "Save changes" : "Add event"}</button>${cur ? `<button id="upCancel">Cancel</button>` : ""}</div>
-    ${cur?.announced ? `<p class="note">Saving also updates the Discord post.</p>` : ""}<div class="banner" id="upMsg"></div></div>`;
+    ${cur?.announced ? `<p class="note">${conn.webhook === "ok" ? "Saving also updates the Discord post." : "Discord isn't connected, so saving won't change the Discord post. Edit it there by hand."}</p>` : ""}<div class="banner" id="upMsg"></div></div>`;
   const sched = up.events.filter((e) => e.status === "scheduled"), started = up.events.filter((e) => e.status === "started");
   const card = (e) => `<div class="box"><div class="row" style="justify-content:space-between;align-items:baseline"><b>${esc(e.title)}</b>
       <span>${e.announced ? `<span class="pill ok">Announced</span>` : `<span class="pill">Not announced</span>`}</span></div>
@@ -708,15 +710,16 @@ async function load() {
     document.querySelectorAll("[data-upstart]").forEach((b) => (b.onclick = guard("upListMsg", async () => {
       const e = up.events.find((x) => x.id === Number(b.dataset.upstart));
       if (!confirm(`Start "${e.title}"? This creates the tournament draft from it. It leaves the upcoming list, and you finish setup on the Setup tab.`)) throw new Error("Cancelled.");
+      b.disabled = true;
       await api(`/api/admin/upcoming/${e.id}/start`, "POST");
       tab = "setup"; try { localStorage.setItem(TAB_KEY, tab); } catch { /* */ }
     }, "Draft created. Finish setting it up here, then open signups.")));
     document.querySelectorAll("[data-updel]").forEach((b) => (b.onclick = guard("upListMsg", async () => {
       const e = up.events.find((x) => x.id === Number(b.dataset.updel));
-      if (!confirm(`Delete "${e.title}"?${e.announced ? " Its Discord post is deleted too." : ""}`)) throw new Error("Cancelled.");
+      if (!confirm(`Delete "${e.title}"?${e.announced ? (up.connection.webhook === "ok" ? " Its Discord post is deleted too." : " Discord isn't connected, so its Discord post stays up and you'll need to remove it by hand.") : ""}`)) throw new Error("Cancelled.");
       const r = await api(`/api/admin/upcoming/${e.id}`, "DELETE");
-      if (r.discord && !r.discord.ok) toast(`Deleted, but the Discord post wasn't removed: ${r.discord.error}`);
-    }, "Event deleted.")));
+      toast(r.discord && !r.discord.ok ? `Deleted, but the Discord post wasn't removed: ${r.discord.error}` : "Event deleted.");
+    })));
   }
 
   // ---- Season ----
