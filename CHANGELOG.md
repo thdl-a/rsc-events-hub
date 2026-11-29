@@ -4,6 +4,9 @@
 
 First release candidate.
 
+### Player home
+- When no event is running, the home page shows the last event's champions, your own season card (rank, points, events, best finish), the season top 5 with the all-time title leader, and a short "How events work" guide.
+
 ### Events
 - Solo, team and mixed signups; 1v1 to team sizes; auto-balanced teams by MMR with a team-review step.
 - Formats: single elimination, double elimination, groups then playoffs (8 or 16 teams), Swiss then playoffs.

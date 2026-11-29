@@ -92,6 +92,22 @@ ok(d.brackets[0].entries.every((e) => e.players[0].tier === "Rival" && e.players
 ok(d.brackets[0].results.length === 5 && d.brackets[0].results.some((r) => r.roundName === "Final"), "5 results (byes excluded), round names kept", d.brackets[0].results.map((r) => r.roundName));
 let lb = await pub("/api/stats/leaderboard?season=28");
 ok(lb.rows.length === 6 && lb.rows[0].rscId === champ.players[0].rscId && lb.rows[0].titles === 1, "leaderboard: 6 players, champion first");
+// home summary: last event recap, top 5, viewer's own season card (zero state for an unlinked viewer)
+{
+  const h = await call(A, "GET", "/api/home");
+  ok(h.lastEvent?.id === eid && h.lastEvent.name === "Weekly 1" && h.lastEvent.champions?.length === 1, "home: last event recap", h.lastEvent);
+  ok(h.top.length === 5 && h.top[0].rscId === lb.rows[0].rscId && h.seasonPlayers === 6, "home: top 5 of 6, champion first", h.top);
+  ok(h.me === null, "home: viewer without a link gets no season card data", h.me);
+  const mine = people.find((p) => p.rsc === champ.players[0].rscId);
+  const hc = await call(mine.c, "GET", "/api/home");
+  ok(hc.me?.played === true && hc.me.season?.rank === 1 && hc.me.season.of === 6 && hc.me.season.titles === 1, "home: champion's own season card", hc.me);
+  const loser = people.find((p) => p.rsc === lb.rows[5].rscId);
+  const hl = await call(loser.c, "GET", "/api/home");
+  ok(hl.me?.season?.rank >= 2 && hl.me.allTime?.events === 1, "home: other player's own card", hl.me);
+  ok(hc.hof?.rscId === champ.players[0].rscId && hc.hof.titles === 1, "home: all-time title leader", hc.hof);
+  const anon = await fetch(B + "/api/home");
+  ok(anon.status === 200 || anon.status === 401 || anon.status === 403, "home: signed-out request answered without error", anon.status);
+}
 const t34 = lb.rows.filter((r) => r.bestLabel === "3rd–4th");
 ok(t34.length === 2 && t34[0].rank === t34[1].rank || t34[0].points !== t34[1].points, "equal results share a rank", t34);
 // admin flips the final after completion → same event id, champion swapped

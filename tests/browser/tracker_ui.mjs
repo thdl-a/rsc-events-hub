@@ -112,6 +112,13 @@ txt = await shot(A, "/admin", "t10-admin-history", 1300, "history");
 ok(/Seasons/.test(txt) && /Archived events/.test(txt) && /Friday Cup/.test(txt), "admin history tab");
 txt = await shot(people[0].c, "/", "t11-home-complete", 1300, null, false);
 ok(/event page/.test(txt) && /Stats/.test(txt), "home: event-page link + Stats header link");
+// Empty home (no tournament): last event, own season card, top 5, how-it-works. Desktop and phone width.
+reset();
+const champCookie = people.find((p) => p.c)?.c;
+for (const [w, name] of [[1300, "t12-home-empty"], [375, "t12-home-empty-mobile"]]) {
+  const t = await shot(champCookie, "/", name, w);
+  ok(/Nothing scheduled right now/.test(t) && /Last event/.test(t) && /Your season/.test(t) && /Season top 5/.test(t) && /How events work/.test(t), `empty home (${w}px): all five cards`, t.slice(0, 300));
+}
 ok(!errs.length, "no JS errors", errs);
 await br.close();
 console.log(fails ? `\n${fails} FAILED` : "\nALL PASSED");

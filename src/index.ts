@@ -1,6 +1,6 @@
 import { clearSessionCookie, clearStateCookie, readSession, readStateCookie, sessionCookie, stateCookie } from "./session";
 import { getRole, handleAdmin } from "./admin";
-import { handleStats } from "./history";
+import { handleStats, homeSummary } from "./history";
 import { handleSeriesPlayer } from "./series";
 import { handleTournamentPublic } from "./tournament";
 import { findByDiscordId, findByRscId, SheetNotConfigured, sheetSeason } from "./sheets";
@@ -164,6 +164,11 @@ async function handleApi(req: Request, env: Env, url: URL, ctx?: ExecutionContex
   }
 
   if (url.pathname.startsWith("/api/stats/")) return handleStats(req, env.DB, url);
+
+  if (url.pathname === "/api/home" && req.method === "GET") {
+    const link = session ? await env.DB.prepare("SELECT rsc_id FROM links WHERE discord_id = ?").bind(session.discordId).first<{ rsc_id: string }>() : null;
+    return json(await homeSummary(env.DB, link?.rsc_id ?? null));
+  }
 
   if (url.pathname.startsWith("/api/admin/")) return handleAdmin(req, env.DB, session, url.pathname);
 

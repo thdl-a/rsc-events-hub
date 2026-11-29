@@ -261,7 +261,7 @@ async function eventsList(db: D1Database, season: number | null, includeUnoffici
       ev.started_at AS startedAt, ev.archived_at AS archivedAt, ev.team_count AS teamCount,
       (SELECT COUNT(*) FROM event_brackets b WHERE b.event_id = ev.id) AS brackets
     FROM events ev LEFT JOIN seasons s ON s.id = ev.season_id ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
-    ORDER BY COALESCE(ev.started_at, ev.archived_at) DESC, ev.id DESC`).bind(...(season != null ? [season] : [])).all<Record<string, unknown> & { id: number }>();
+    ORDER BY COALESCE(ev.started_at, ev.archived_at) DESC, ev.id DESC`).bind(...(season != null ? [season] : [])).all<Record<string, unknown> & { id: number; name: string; teamCount: number; startedAt: string | null; archivedAt: string }>();
   // Champions per bracket.
   const champs = (await db.prepare(`SELECT e.event_id, b.name AS bracket, b.pos, e.team_name, json_group_array(json_object('rscId', em.rsc_id, 'name', em.name)) AS players
     FROM entries e JOIN event_brackets b ON b.id = e.bracket_id JOIN entry_members em ON em.entry_id = e.id
@@ -340,6 +340,31 @@ async function hallOfFame(db: D1Database) {
     titles: [...all].filter((x) => x.titles > 0).sort((a, b) => b.titles - a.titles || b.finals - a.finals || b.points - a.points).slice(0, 15),
     points: all.slice(0, 15),
     seasonLeaders,
+  };
+}
+
+/** Signed-in home summary: last event, the viewer's own season, top 5, and the all-time title leader. */
+export async function homeSummary(db: D1Database, rscId: string | null) {
+  const [cur, p] = await Promise.all([currentSeason(db), getPoints(db)]);
+  const slim = (s: Standing) => ({ rscId: s.rscId, name: s.name, tier: s.tier, rank: s.rank, events: s.events, titles: s.titles, points: s.points });
+  const season = cur ? leaderboard(await loadRows(db, { season: cur.number }), p) : [];
+  const [events, allRows, mine] = await Promise.all([eventsList(db, null), loadRows(db, {}), rscId ? loadRows(db, {}, rscId) : Promise.resolve([] as Row[])]);
+  const all = leaderboard(allRows, p);
+  const leader = [...all].sort((a, b) => b.titles - a.titles || b.finals - a.finals || b.points - a.points)[0];
+  const meSeason = rscId ? season.find((s) => s.rscId === rscId) : undefined;
+  const meAll = rscId ? leaderboard(mine, p)[0] : undefined;
+  const last = events[0];
+  return {
+    season: cur ? { number: cur.number, name: cur.name } : null,
+    lastEvent: last ? { id: last.id, name: last.name, teamCount: last.teamCount, date: when({ started_at: last.startedAt, archived_at: last.archivedAt }), champions: last.champions } : null,
+    top: season.slice(0, 5).map(slim),
+    seasonPlayers: season.length,
+    me: rscId ? {
+      played: mine.length > 0,
+      season: meSeason ? { ...slim(meSeason), best: meSeason.bestLabel, of: season.length } : null,
+      allTime: meAll ? { events: meAll.events, titles: meAll.titles, best: meAll.bestLabel, points: meAll.points } : null,
+    } : null,
+    hof: leader && leader.titles > 0 ? { rscId: leader.rscId, name: leader.name, titles: leader.titles } : null,
   };
 }
 

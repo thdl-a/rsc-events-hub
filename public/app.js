@@ -130,8 +130,43 @@ function actionBoxes(t) {
 
 const PTAB_KEY = "rscev_bracket";
 
-function tournamentPanel(t) {
-  if (!t.exists) return `<div class="panel"><h2 style="margin:0 0 4px">No tournament right now</h2><p class="muted" style="margin:0">Check back later.</p></div>`;
+// ---------- home cards (shown when no tournament is running) ----------
+
+const DISCORD_URL = "https://discord.gg/rsc";
+const nth = (n) => `#${n}`;
+const names = (c) => (c.players ?? []).map((p) => `<a href="/stats?player=${encodeURIComponent(p.rscId)}">${esc(p.name)}</a>`).join(", ");
+
+function homeCards(h, me) {
+  const empty = `<div class="panel"><h2 style="margin:0 0 4px">Nothing scheduled right now</h2>
+    <p class="muted" style="margin:0 0 10px">New events are announced in the RSC Discord and show up here when signups open.</p>
+    <a class="btn primary" href="${DISCORD_URL}" target="_blank" rel="noopener">Open the RSC Discord</a></div>`;
+  if (!h) return empty;
+  const le = h.lastEvent;
+  const recap = le ? `<div class="box"><h3>Last event</h3>
+    <div class="row" style="justify-content:space-between;align-items:baseline"><b>${esc(le.name)}</b><span class="muted">${le.date ? esc(new Date(le.date).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" })) : ""}</span></div>
+    ${le.champions?.length ? `<p style="margin:6px 0 0">🏆 ${le.champions.map((c) => `<b>${esc(c.team)}</b> (${names(c)})${le.champions.length > 1 ? ` <span class="muted">${esc(c.bracket)}</span>` : ""}`).join("<br>")}</p>` : ""}
+    <p class="note" style="margin:6px 0 0">${le.teamCount} teams · <a href="/stats?event=${le.id}">Full standings</a></p></div>` : "";
+  const m = h.me, s = m?.season;
+  const mine = m ? `<div class="box"><h3>Your season${h.season ? ` <span class="count">(${esc(h.season.name)})</span>` : ""}</h3>${s
+    ? `<div class="set"><span class="k">Rank</span><span class="v">${nth(s.rank)} <span class="muted" style="font-weight:400">of ${s.of}</span></span>
+        <span class="k">Points</span><span class="v">${s.points}</span><span class="k">Events</span><span class="v">${s.events}</span><span class="k">Best finish</span><span class="v">${esc(s.best ?? "—")}</span></div>
+        <p class="note" style="margin:8px 0 0"><a href="/stats?player=${encodeURIComponent(s.rscId)}">Your stats page</a></p>`
+    : m.allTime ? `<p class="muted" style="margin:0">No events this season yet. All time: ${m.allTime.events} event${m.allTime.events === 1 ? "" : "s"}${m.allTime.titles ? `, ${m.allTime.titles} title${m.allTime.titles === 1 ? "" : "s"}` : ""}.</p>`
+    : `<p class="muted" style="margin:0">No events played yet. Your first one will show up here.</p>`}</div>` : "";
+  const top = h.top?.length ? `<div class="box"><h3>Season top 5</h3><div class="scroll"><table><tbody>${h.top.map((p) => `<tr${p.rscId === me?.rscId ? ' class="ready"' : ""}><td class="n">${nth(p.rank)}</td><td class="nm"><a href="/stats?player=${encodeURIComponent(p.rscId)}">${esc(p.name)}</a></td><td class="n"><b>${p.points}</b></td></tr>`).join("")}</tbody></table></div>
+    <p class="note" style="margin:8px 0 0"><a href="/stats">Full leaderboard</a>${h.hof ? ` · All-time title leader: <a href="/stats?player=${encodeURIComponent(h.hof.rscId)}">${esc(h.hof.name)}</a> (${h.hof.titles})` : ""}</p></div>` : "";
+  const how = `<details class="box"${m?.played ? "" : " open"}><summary><b>How events work</b></summary>
+    <ul style="margin:8px 0 0;padding-left:18px">
+      <li><b>Signing up:</b> sign up solo and get placed on a balanced team, bring a full team, or either, depending on the event.</li>
+      <li><b>Limits:</b> some events cap team MMR or restrict by tier. You'll see the rules before you sign up.</li>
+      <li><b>Brackets:</b> single or double elimination, groups, or Swiss. Seeds are set after teams are final.</li>
+      <li><b>Reporting:</b> after a series, one team reports the score and the other confirms. Disputes go to an admin.</li>
+      <li><b>Withdrawing:</b> you can withdraw any time before the bracket starts.</li></ul></details>`;
+  return `${empty}<div style="height:12px"></div>${recap}${mine}${top}${how}`;
+}
+
+function tournamentPanel(t, home, me) {
+  if (!t.exists) return homeCards(home, me);
   const c = t.config;
   const B = t.brackets ?? [];
   const multi = B.length > 1;
@@ -187,7 +222,7 @@ function tournamentPanel(t) {
 
 let lastStatus = null, isStaff = false;
 async function load() {
-  const [me, t] = await Promise.all([api("/api/me").catch(() => ({ loggedIn: false })), api("/api/tournament").catch(() => ({ exists: false }))]);
+  const [me, t, home] = await Promise.all([api("/api/me").catch(() => ({ loggedIn: false })), api("/api/tournament").catch(() => ({ exists: false })), api("/api/home").catch(() => null)]);
   renderHeader(me, "home");
   isStaff = !!me.isAdmin;
   const gp = gatePage(me);
@@ -204,7 +239,7 @@ async function load() {
   lastStatus = t.exists ? t.status : null;
   $("sub").textContent = t.exists ? t.name : "";
   $("side").innerHTML = identityBox(me) + (t.exists ? actionBoxes(t) : "");
-  $("tournament").innerHTML = tournamentPanel(t);
+  $("tournament").innerHTML = tournamentPanel(t, home, me);
 
   if ($("confirmLink")) $("confirmLink").onclick = async (e) => {
     e.target.disabled = true;
