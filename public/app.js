@@ -145,7 +145,7 @@ function homeCards(h, me) {
   const recap = le ? `<div class="box"><h3>Last event</h3>
     <div class="row" style="justify-content:space-between;align-items:baseline"><b>${esc(le.name)}</b><span class="muted">${le.date ? esc(new Date(le.date).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" })) : ""}</span></div>
     ${le.champions?.length ? `<p style="margin:6px 0 0">🏆 ${le.champions.map((c) => `<b>${esc(c.team)}</b> (${names(c)})${le.champions.length > 1 ? ` <span class="muted">${esc(c.bracket)}</span>` : ""}`).join("<br>")}</p>` : ""}
-    <p class="note" style="margin:6px 0 0">${le.teamCount} teams · <a href="/stats?event=${le.id}">Full standings</a></p></div>` : "";
+    <p class="note" style="margin:6px 0 0">${le.teamCount} team${le.teamCount === 1 ? "" : "s"} ·<a href="/stats?event=${le.id}">Full standings</a></p></div>` : "";
   const m = h.me, s = m?.season;
   const mine = m ? `<div class="box"><h3>Your season${h.season ? ` <span class="count">(${esc(h.season.name)})</span>` : ""}</h3>${s
     ? `<div class="set"><span class="k">Rank</span><span class="v">${nth(s.rank)} <span class="muted" style="font-weight:400">of ${s.of}</span></span>
@@ -157,11 +157,11 @@ function homeCards(h, me) {
     <p class="note" style="margin:8px 0 0"><a href="/stats">Full leaderboard</a>${h.hof ? ` · All-time title leader: <a href="/stats?player=${encodeURIComponent(h.hof.rscId)}">${esc(h.hof.name)}</a> (${h.hof.titles})` : ""}</p></div>` : "";
   const how = `<details class="box"${m?.played ? "" : " open"}><summary><b>How events work</b></summary>
     <ul style="margin:8px 0 0;padding-left:18px">
-      <li><b>Signing up:</b> sign up solo and get placed on a balanced team, bring a full team, or either, depending on the event.</li>
+      <li><b>Signing up:</b> depending on the event, you sign up solo and are placed on a balanced team, bring a full team, or do either.</li>
       <li><b>Limits:</b> some events cap team MMR or restrict by tier. You'll see the rules before you sign up.</li>
       <li><b>Brackets:</b> single or double elimination, groups, or Swiss. Seeds are set after teams are final.</li>
       <li><b>Reporting:</b> after a series, one team reports the score and the other confirms. Disputes go to an admin.</li>
-      <li><b>Withdrawing:</b> you can withdraw any time before the bracket starts.</li></ul></details>`;
+      <li><b>Withdrawing:</b> you can withdraw at any time before the bracket starts.</li></ul></details>`;
   return `${empty}<div style="height:12px"></div>${recap}${mine}${top}${how}`;
 }
 
