@@ -32,7 +32,7 @@ const at = (days, hour) => { let m = Math.floor((Date.now() + days * 864e5) / 18
 
 const HEAD = mint("998000000000000001"), MEMBER = mint("998000000000000007"), PLAYER = mint("996000000000000002");
 sql("INSERT OR IGNORE INTO admins (discord_id, label, role) VALUES ('998000000000000007', 'test member', 'member')");
-const clean = () => sql("DELETE FROM upcoming_events; DELETE FROM tournament; UPDATE settings SET announce_role_id = NULL");
+const clean = () => sql("DELETE FROM upcoming_events; DELETE FROM tournament; UPDATE settings SET announce_role_id = NULL, announce_roles = '[]', announce_everyone_ok = 0");
 clean();
 const ROLE = "123456789012345678";
 const ev = (o = {}) => ({ title: "Friday Cup", summary: "A 3v3 single elimination.", details: "Bring your best team.", startsAt: at(3, 20), signupsOpenAt: at(1, 18), signupCloseAt: at(3, 19), ...o });
@@ -41,7 +41,7 @@ const ev = (o = {}) => ({ title: "Friday Cup", summary: "A 3v3 single eliminatio
 ok((await call("", "GET", "/api/upcoming")).status === 401 || (await call("", "GET", "/api/admin/upcoming")).status === 401, "signed out: admin list refused");
 ok((await call(PLAYER, "GET", "/api/admin/upcoming")).status === 403, "player: admin list refused");
 ok((await call(PLAYER, "POST", "/api/admin/upcoming", ev())).status === 403, "player: can't create");
-ok((await call(MEMBER, "PUT", "/api/admin/upcoming/settings", { roleId: ROLE })).status === 403, "member: can't set the role");
+ok((await call(MEMBER, "PUT", "/api/admin/upcoming/settings", { roles: [{ id: ROLE, label: "Events" }] })).status === 403, "member: can't set the role");
 ok((await call(MEMBER, "POST", "/api/admin/upcoming/test")).status === 403, "member: can't send the test message");
 
 // ===== validation =====
@@ -67,12 +67,12 @@ ok(pub.events?.length === 2 && pub.events[0].title === "Earlier Event" && pub.ev
 ok(pub.events.every((e) => !("discordMessageId" in e) && !("status" in e)), "public list hides internal fields");
 ok(pub.events[1].announcementUrl?.startsWith("https://discord.com/channels/"), "announcement link is returned");
 let adm = await call(MEMBER, "GET", "/api/admin/upcoming");
-ok(adm.events.length === 2 && adm.connection.webhook === "ok" && adm.connection.roleId === null, "admin list: connection ok, no role yet", adm.connection);
+ok(adm.events.length === 2 && adm.connection.webhook === "ok" && adm.connection.roles.length === 0, "admin list: connection ok, no role yet", adm.connection);
 ok(adm.events[0].discordText.includes("Earlier Event") && adm.events[0].discordText.includes("<t:") && !adm.events[0].discordText.includes("<@&"), "copy text has Discord timestamps and no ping without a role");
 
 // ===== Discord =====
-ok((await call(HEAD, "PUT", "/api/admin/upcoming/settings", { roleId: "12345" })).status === 400, "rejects a bad role ID");
-ok((await call(HEAD, "PUT", "/api/admin/upcoming/settings", { roleId: ROLE })).ok, "head sets the role ID");
+ok((await call(HEAD, "PUT", "/api/admin/upcoming/settings", { roles: [{ id: "12345", label: "Events" }] })).status === 400, "rejects a bad role ID");
+ok((await call(HEAD, "PUT", "/api/admin/upcoming/settings", { roles: [{ id: ROLE, label: "Events" }] })).ok, "head sets the role list");
 seen.length = 0;
 const t = await call(HEAD, "POST", "/api/admin/upcoming/test");
 ok(t.ok && last()?.method === "POST" && /ignore/.test(last().body.content) && last().body.allowed_mentions.parse.length === 0, "test message posted, pings nobody", [t, last()]);
@@ -230,13 +230,86 @@ const msgOf = (id) => sql(`SELECT discord_message_id m FROM upcoming_events WHER
   sql("DELETE FROM tournament");
 }
 
+
+// ===== several roles and @everyone =====
+{
+  const R2 = "223456789012345678", R3 = "323456789012345678";
+  const put = (b) => call(HEAD, "PUT", "/api/admin/upcoming/settings", b);
+  ok((await put({ roles: [{ id: ROLE, label: "" }] })).status === 400, "roles: a label is required");
+  ok((await put({ roles: [{ id: ROLE, label: "A" }, { id: ROLE, label: "B" }] })).status === 400, "roles: duplicates refused");
+  ok((await put({ roles: Array.from({ length: 6 }, (_, i) => ({ id: String(i + 1).repeat(18), label: "R" + i })) })).status === 400, "roles: more than 5 refused");
+  ok((await put({ roles: [{ id: ROLE, label: "Events" }, { id: R2, label: "Tournaments" }, { id: R3, label: "Casual" }] })).ok, "roles: three saved with labels");
+  const conn = (await call(MEMBER, "GET", "/api/admin/upcoming")).connection;
+  ok(conn.roles.length === 3 && conn.roles[1].label === "Tournaments" && conn.maxRoles === 5 && conn.everyoneOk === false, "roles: list and labels come back (a member can see them)", conn);
+  ok(sql("SELECT announce_role_id r FROM settings WHERE id = 1")[0].r === ROLE, "roles: the first role mirrors announce_role_id (rollback-safe)");
+
+  const id = await mk({ title: "Roles test" });
+  // default (no choice sent) pings every configured role, never @everyone
+  seen.length = 0;
+  const a = await call(MEMBER, "POST", `/api/admin/upcoming/${id}/announce`);
+  const b0 = last().body;
+  ok(a.ok && b0.content.startsWith(`<@&${ROLE}> <@&${R2}> <@&${R3}> New event`) && JSON.stringify(b0.allowed_mentions) === JSON.stringify({ parse: [], roles: [ROLE, R2, R3] }), "announce with no choice: all listed roles, no @everyone", b0);
+  ok(JSON.stringify(JSON.parse(sql(`SELECT pings p FROM upcoming_events WHERE id = ${id}`)[0].p)) === JSON.stringify([ROLE, R2, R3]), "the pings are recorded on the event");
+  const listed = (await call(MEMBER, "GET", "/api/admin/upcoming")).events.find((e) => e.id === id);
+  ok(listed.pinged.roles.length === 3 && listed.pinged.everyone === false, "admin list shows who was pinged", listed.pinged);
+  // an edit updates the post with the same pings, never new ones
+  await put({ roles: [{ id: R3, label: "Casual" }] });
+  seen.length = 0;
+  const e = await call(MEMBER, "PUT", `/api/admin/upcoming/${id}`, ev({ title: "Roles test 2", signupsOpenAt: null }));
+  ok(e.ok && last().method === "PATCH" && JSON.stringify(last().body.allowed_mentions.roles) === JSON.stringify([ROLE, R2, R3]), "edit keeps the pings the post already had", last()?.body?.allowed_mentions);
+  await call(MEMBER, "DELETE", `/api/admin/upcoming/${id}`);
+
+  // chosen subset
+  await put({ roles: [{ id: ROLE, label: "Events" }, { id: R2, label: "Tournaments" }] });
+  const id2 = await mk({ title: "Subset" });
+  seen.length = 0;
+  const a2 = await call(MEMBER, "POST", `/api/admin/upcoming/${id2}/announce`, { pings: [R2] });
+  ok(a2.ok && last().body.content.startsWith(`<@&${R2}> New event`) && JSON.stringify(last().body.allowed_mentions.roles) === JSON.stringify([R2]), "announce with a chosen role: only that one", last()?.body);
+  await call(MEMBER, "DELETE", `/api/admin/upcoming/${id2}`);
+  const id3 = await mk({ title: "Nobody" });
+  seen.length = 0;
+  const a3 = await call(MEMBER, "POST", `/api/admin/upcoming/${id3}/announce`, { pings: [] });
+  ok(a3.ok && !/<@&/.test(last().body.content) && last().body.allowed_mentions.roles.length === 0, "announce with nothing ticked: pings nobody", last()?.body);
+  await call(MEMBER, "DELETE", `/api/admin/upcoming/${id3}`);
+
+  // a role that isn't in the list is refused
+  const id4 = await mk({ title: "Unlisted" });
+  seen.length = 0;
+  const a4 = await call(MEMBER, "POST", `/api/admin/upcoming/${id4}/announce`, { pings: ["999999999999999999"] });
+  ok(a4.status === 400 && seen.length === 0 && msgOf(id4) === null, "a role that isn't in the list is refused, nothing posted", a4);
+  // @everyone needs the Head's opt-in
+  const a5 = await call(MEMBER, "POST", `/api/admin/upcoming/${id4}/announce`, { pings: ["everyone"] });
+  ok(a5.status === 400 && /everyone/i.test(a5.error) && seen.length === 0, "@everyone refused until a Head allows it", a5);
+  ok((await call(MEMBER, "PUT", "/api/admin/upcoming/settings", { roles: [], everyoneOk: true })).status === 403, "a member can't allow @everyone");
+  ok((await put({ roles: [{ id: ROLE, label: "Events" }], everyoneOk: true })).ok, "head allows @everyone");
+  seen.length = 0;
+  const a6 = await call(MEMBER, "POST", `/api/admin/upcoming/${id4}/announce`, { pings: ["everyone", ROLE] });
+  ok(a6.ok && last().body.content.startsWith("@everyone <@&") && JSON.stringify(last().body.allowed_mentions) === JSON.stringify({ parse: ["everyone"], roles: [ROLE] }), "@everyone posted when ticked and allowed", last()?.body);
+  ok(JSON.parse(sql(`SELECT pings p FROM upcoming_events WHERE id = ${id4}`)[0].p).includes("everyone"), "@everyone recorded in the pings");
+  // never in the copy-paste text, and not a default
+  const copy = (await call(MEMBER, "GET", "/api/admin/upcoming")).events.find((x) => x.id === id4).discordText;
+  ok(!/@everyone/.test(copy), "copy text never includes @everyone");
+  await call(MEMBER, "DELETE", `/api/admin/upcoming/${id4}`);
+  const id5 = await mk({ title: "Default again" });
+  seen.length = 0;
+  await call(MEMBER, "POST", `/api/admin/upcoming/${id5}/announce`);
+  ok(!/@everyone/.test(last().body.content) && last().body.allowed_mentions.parse.length === 0, "@everyone allowed does not make it a default");
+  await call(MEMBER, "DELETE", `/api/admin/upcoming/${id5}`);
+  // removing every role
+  ok((await put({ roles: [], everyoneOk: false })).ok && sql("SELECT announce_role_id r FROM settings WHERE id = 1")[0].r === null, "removing all roles clears the list and the mirror");
+  // audit
+  const au = sql("SELECT action, detail FROM audit_log WHERE action = 'Set the Discord announcement roles' ORDER BY id DESC LIMIT 1")[0];
+  ok(au && au.detail === "(none)" || /Events/.test(au?.detail ?? ""), "audit log records the role change", au);
+  await put({ roles: [{ id: ROLE, label: "Events" }] }); // later tests expect a role to be set
+}
+
 // ===== grace window and audit =====
 sql(`INSERT INTO upcoming_events (title, starts_at) VALUES ('Just started', '${new Date(Date.now() - 3600e3).toISOString()}'), ('Long ago', '${new Date(Date.now() - 9 * 3600e3).toISOString()}')`);
 ok((await call(PLAYER, "GET", "/api/upcoming")).events.map((e) => e.title).join() === "Just started", "stays listed for a few hours after its start time, then drops off");
 const aud = (await call(HEAD, "GET", "/api/admin/audit")).entries ?? [];
 const acts = aud.map((a) => a.action);
 ok(aud.some((a) => a.action === "Removed an upcoming event" && /^Friday Cup/.test(a.detail ?? "")), "deleting an event: the audit log keeps its title", aud.filter((a) => /Removed/.test(a.action)));
-ok(["Added an upcoming event", "Announced an upcoming event to Discord", "Edited an upcoming event", "Started an upcoming event", "Removed an upcoming event", "Sent a Discord test message", "Set the Discord announcement role", "Returned an event to the upcoming list"].every((a) => acts.includes(a)), "every change is in the audit log", acts.slice(0, 12));
+ok(["Added an upcoming event", "Announced an upcoming event to Discord", "Edited an upcoming event", "Started an upcoming event", "Removed an upcoming event", "Sent a Discord test message", "Set the Discord announcement roles", "Returned an event to the upcoming list"].every((a) => acts.includes(a)), "every change is in the audit log", acts.slice(0, 12));
 
 clean();
 sql("DELETE FROM admins WHERE discord_id = '998000000000000007'");

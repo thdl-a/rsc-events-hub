@@ -61,7 +61,10 @@ async function describe(db: D1Database, method: string, path: string, b: Record<
     return { action: x.clear ? "Cleared a result" : x.forfeit ? "Entered a forfeit" : "Entered a result", detail: x.clear ? who : x.forfeit ? `${who}: forfeit by ${x.forfeit === "a" ? "first" : "second"} team` : `${who}: ${x.scoreA}-${x.scoreB}` };
   }
   if (path === "/api/admin/upcoming" && method === "POST") return { action: "Added an upcoming event", detail: String(x.title ?? "") };
-  if (path === "/api/admin/upcoming/settings") return { action: "Set the Discord announcement role", detail: x.roleId ? String(x.roleId) : "(none)" };
+  if (path === "/api/admin/upcoming/settings") {
+    const labels = Array.isArray(x.roles) ? (x.roles as { label?: unknown }[]).map((r) => String(r?.label ?? "")).filter(Boolean) : [];
+    return { action: "Set the Discord announcement roles", detail: `${labels.length ? labels.join(", ") : "(none)"}${x.everyoneOk === true ? "; @everyone allowed" : ""}` };
+  }
   if (path === "/api/admin/upcoming/test") return { action: "Sent a Discord test message", detail: null };
   if ((m = path.match(/^\/api\/admin\/upcoming\/(\d+)(?:\/(announce|start|reopen))?$/))) {
     const e = await db.prepare("SELECT title FROM upcoming_events WHERE id = ?").bind(Number(m[1])).first<{ title: string }>();

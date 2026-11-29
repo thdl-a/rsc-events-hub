@@ -30,7 +30,7 @@ Do this first, days ahead, so players see the event on the home page with a coun
 1. Open the Events tab and fill in the form: title, a short summary, details (rules, format, prizes), the start time and, if you like, when signups open and close. Times are US Eastern; players see their own time zone.
 2. Press **Add event**. Players now see it under Upcoming event on the home page and can click it for the details.
 3. Announce it in Discord, one of two ways:
-   - **Announce to Discord:** posts the announcement to the announcements channel for you (and pings the events role). Only shown when the site is connected to Discord (the box at the top of the tab says so).
+   - **Announce to Discord:** posts the announcement to the announcements channel for you (and pings the roles ticked next to the button; all configured roles start ticked, untick any you do not want pinged. Ticks cannot be changed after posting). Only shown when the site is connected to Discord (the box at the top of the tab says so).
    - **Copy for Discord:** copies a ready-made post. Paste it into Discord yourself. The times in it show in each reader's own time zone, with a live countdown.
 4. Edited something? Press Edit, change it and Save. If the event was announced by the button, the Discord post is updated too. If you posted it yourself, edit your Discord post by hand.
 5. If you announced it by hand in Discord, paste that message's link into **Discord announcement link** and players get a Discussion in Discord button.

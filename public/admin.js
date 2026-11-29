@@ -279,6 +279,8 @@ function etPicker(id, iso, fromMin = 0) {
   return `<div class="row" style="flex-wrap:nowrap"><input id="${id}D" type="date" value="${date}" aria-label="Date"><select id="${id}T" aria-label="Time" style="flex:0 0 7.5rem">${opts.join("")}</select></div>`;
 }
 
+// One editable row of the Discord role list (also used when "Add role" is pressed).
+const roleRow = (r = { id: "", label: "" }) => `<div class="row upRoleRow" style="flex-wrap:nowrap;margin-bottom:6px"><input class="upRL" value="${esc(r.label)}" placeholder="Label (e.g. Events)" maxlength="40" aria-label="Role label" style="flex:1 1 9rem"><input class="upRI" value="${esc(r.id)}" placeholder="Role ID" inputmode="numeric" maxlength="20" aria-label="Role ID" style="flex:1 1 11rem"><button class="danger upRX" type="button" aria-label="Remove role">Remove</button></div>`;
 function eventsTab(up, t) {
   if (!up) return `<div class="box loading">Loading…</div>`;
   if (up.loadError) return `<div class="banner bad">Couldn't load upcoming events: ${esc(up.loadError)}</div><p class="note">The other tabs still work. If this follows a deploy, check that the database migration ran (docs/deploy.md).</p>`;
@@ -287,13 +289,18 @@ function eventsTab(up, t) {
   const cur = UP_EDIT ? up.events.find((e) => e.id === UP_EDIT && e.status === "scheduled") : null;
   if (UP_EDIT && !cur) UP_EDIT = null;
   const f = (label, input) => `<label class="field"><span>${label}</span>${input}</label>`;
+  const roles = conn.roles ?? [];
   const connBox = `<div class="box"><h3>Discord announcements</h3>
-    ${conn.webhook === "ok" ? `<div class="banner ok">Connected. <b>Announce to Discord</b> posts to the announcements channel${conn.roleId ? " and pings the events role" : ""}.</div>`
+    ${conn.webhook === "ok" ? `<div class="banner ok">Connected. <b>Announce to Discord</b> posts to the announcements channel${roles.length ? " and pings the roles you tick" : ""}.</div>`
       : conn.webhook === "invalid" ? `<div class="banner warn">The webhook secret isn't a valid Discord webhook URL. A Head needs to fix it (see docs/handover.md). Until then, use <b>Copy for Discord</b>.</div>`
       : `<div class="banner info">Not connected to Discord yet. Use <b>Copy for Discord</b> and paste the post yourself. A Head can connect a webhook (see docs/handover.md).</div>`}
-    ${head ? `<div class="row"><input id="upRole" value="${esc(conn.roleId ?? "")}" placeholder="Events role ID to ping (optional)" aria-label="Events role ID" inputmode="numeric" maxlength="20"><button id="upRoleSave">Save role</button>${conn.webhook === "ok" ? `<button id="upTest">Send test message</button>` : ""}</div>
-      <p class="note">Role ID: in Discord, Server Settings → Roles → right-click the events role → Copy Role ID (needs Developer Mode on). Blank = no ping.</p>`
-      : `<p class="note">${conn.roleId ? "The events role is pinged when you announce." : "No role is set, so announcements won't ping anyone. A Head can set it."}</p>`}
+    ${head ? `<h4 style="margin:8px 0 4px;font-size:13px">Roles to ping <span class="muted">(up to ${conn.maxRoles ?? 5})</span></h4>
+      <div id="upRoles">${roles.map(roleRow).join("")}</div>
+      <div class="row"><button type="button" id="upRoleAdd" ${roles.length >= (conn.maxRoles ?? 5) ? "disabled" : ""}>Add role</button>
+        <label style="display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" id="upEveryoneOk" ${conn.everyoneOk ? "checked" : ""}> Allow <b>@everyone</b> (pings the whole server)</label></div>
+      <div class="row" style="margin-top:8px"><button class="primary" id="upRoleSave">Save roles</button>${conn.webhook === "ok" ? `<button id="upTest">Send test message</button>` : ""}</div>
+      <p class="note">Role ID: in Discord (Developer Mode on), Server Settings → Roles → right-click the role → Copy Role ID. The label is only for you; Discord never sees it. Each announcement lets you tick which of these to ping.</p>`
+      : `<p class="note">${roles.length ? `Roles you can ping: ${roles.map((r) => esc(r.label)).join(", ")}${conn.everyoneOk ? " and @everyone" : ""}.` : "No roles are set, so announcements won't ping anyone. A Head can add them."}</p>`}
     <div class="banner" id="upConnMsg"></div></div>`;
   const form = `<div class="box"><h3>${cur ? `Edit: ${esc(cur.title)}` : "New upcoming event"} <span class="count">· times in US Eastern (ET)</span></h3>
     <div class="grid2 wide">
@@ -314,6 +321,10 @@ function eventsTab(up, t) {
       <span>${e.announced ? `<span class="pill ok">Announced</span>` : `<span class="pill">Not announced</span>`}</span></div>
     <div class="note" style="margin:4px 0">Starts ${esc(fmt(e.startsAt))}${e.signupCloseAt ? ` · signups close ${esc(fmt(e.signupCloseAt))}` : ""}</div>
     ${e.summary ? `<div>${esc(e.summary)}</div>` : ""}
+    ${conn.webhook === "ok" && !e.announced && (roles.length || conn.everyoneOk) ? `<div class="row" style="margin-top:6px"><span class="note">Ping:</span>
+      ${roles.map((r) => `<label style="display:flex;gap:4px;align-items:center;font-weight:400"><input type="checkbox" data-upping="${e.id}" value="${esc(r.id)}" checked> ${esc(r.label)}</label>`).join("")}
+      ${conn.everyoneOk ? `<label style="display:flex;gap:4px;align-items:center;font-weight:600;color:var(--bad)"><input type="checkbox" data-upping="${e.id}" value="everyone"> @everyone</label>` : ""}</div>` : ""}
+    ${e.announced && e.pinged ? `<div class="note" style="margin-top:4px">Pinged: ${[...(e.pinged.everyone ? ["@everyone"] : []), ...e.pinged.roles.map((id) => roles.find((r) => r.id === id)?.label ?? "a role")].map(esc).join(", ") || "nobody"}</div>` : ""}
     <div class="row" style="margin-top:8px">
       <button data-upedit="${e.id}">Edit</button>
       ${conn.webhook === "ok" ? `<button class="primary" data-upann="${e.id}">${e.announced ? "Update Discord post" : "Announce to Discord"}</button>` : ""}
@@ -700,19 +711,35 @@ async function load() {
       UP_EDIT = null;
     }));
     on("upCancel", () => { UP_EDIT = null; load(); });
-    on("upRoleSave", guard("upConnMsg", () => api("/api/admin/upcoming/settings", "PUT", { roleId: $("upRole").value }), "Role saved."));
+    const wireRoleRows = () => document.querySelectorAll(".upRX").forEach((b) => (b.onclick = () => { b.closest(".upRoleRow").remove(); if ($("upRoleAdd")) $("upRoleAdd").disabled = false; }));
+    wireRoleRows();
+    on("upRoleAdd", () => {
+      const max = up.connection.maxRoles ?? 5;
+      if (document.querySelectorAll(".upRoleRow").length >= max) return;
+      $("upRoles").insertAdjacentHTML("beforeend", roleRow());
+      wireRoleRows();
+      if (document.querySelectorAll(".upRoleRow").length >= max) $("upRoleAdd").disabled = true;
+    });
+    on("upRoleSave", guard("upConnMsg", () => {
+      const rolesNow = [...document.querySelectorAll(".upRoleRow")].map((r) => ({ label: r.querySelector(".upRL").value, id: r.querySelector(".upRI").value })).filter((r) => r.label.trim() || r.id.trim());
+      return api("/api/admin/upcoming/settings", "PUT", { roles: rolesNow, everyoneOk: $("upEveryoneOk").checked });
+    }, "Roles saved."));
     on("upTest", guard("upConnMsg", async () => { $("upTest").disabled = true; await api("/api/admin/upcoming/test", "POST"); }, "Test message sent. Check the announcements channel."));
     document.querySelectorAll("[data-upedit]").forEach((b) => (b.onclick = () => { UP_EDIT = Number(b.dataset.upedit); load().then(() => window.scrollTo({ top: 0, behavior: "smooth" })); }));
     document.querySelectorAll("[data-upann]").forEach((b) => (b.onclick = guard("upListMsg", async () => {
       const e = up.events.find((x) => x.id === Number(b.dataset.upann));
-      if (!confirm(`${e.announced ? "Update the Discord post for" : "Post to Discord:"} "${e.title}"?${!e.announced && up.connection.roleId ? " This pings the events role." : ""}`)) throw new Error("Cancelled.");
+      const ticks = [...document.querySelectorAll(`[data-upping="${e.id}"]:checked`)].map((x) => x.value);
+      const label = (v) => (v === "everyone" ? "@everyone" : (up.connection.roles.find((r) => r.id === v)?.label ?? "a role"));
+      const pingNote = e.announced ? "" : ticks.length ? `\n\nThis pings: ${ticks.map(label).join(", ")}.${ticks.includes("everyone") ? "\n\n@EVERYONE notifies the WHOLE server. Are you sure?" : ""}` : "\n\nThis pings nobody.";
+      if (!confirm(`${e.announced ? "Update the Discord post for" : "Post to Discord:"} "${e.title}"?${pingNote}`)) throw new Error("Cancelled.");
       b.disabled = true;
+      const send = e.announced ? undefined : { pings: ticks };
       let r;
-      try { r = await api(`/api/admin/upcoming/${e.id}/announce`, "POST"); }
+      try { r = await api(`/api/admin/upcoming/${e.id}/announce`, "POST", send); }
       catch (err) {
         if (!err.data?.stale) throw err;
         if (!confirm(`${err.message}\n\nThe post is NOT in the channel and you want to post it now?`)) throw new Error("Cancelled.");
-        r = await api(`/api/admin/upcoming/${e.id}/announce?retry=1`, "POST");
+        r = await api(`/api/admin/upcoming/${e.id}/announce?retry=1`, "POST", send);
       }
       toast(r.warning ?? (r.updated ? "Discord post updated." : "Sent to Discord."));
     })));

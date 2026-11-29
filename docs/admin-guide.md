@@ -32,7 +32,9 @@ Members cannot score a series they play in, change the roster of a team they are
 Committee members add upcoming events on the Events tab (see the Events Committee guide). Heads also look after the Discord connection:
 
 - **Webhook (optional):** lets **Announce to Discord** post for you. Without it everyone uses **Copy for Discord**. The webhook is a Cloudflare secret, never stored in the database. Setup and replacement steps are in `docs/handover.md`.
-- **Events role:** paste the role ID into the box on the Events tab and press Save role. Announcements ping that role and nobody else. Blank means no ping.
+- **Roles to ping (Head only):** on the Events tab, add up to 5 roles, each with a label (only you see it) and its Discord role ID, then press Save roles. Remove a row and save again to drop a role. Each announcement has a tick per role (all ticked to start), so you choose who is pinged each time. An announcement pings only the roles ticked, nobody else.
+- **@everyone:** off by default. A Head can tick "Allow @everyone" and save; each event then gets an @everyone tick (never ticked for you, and the confirm box warns it notifies the whole server). Copy for Discord never includes @everyone. Check the RSC admins are happy with this first.
+- **After posting:** the card shows who was pinged. Editing or updating the post never pings again.
 - **Send test message:** posts a harmless message to the announcements channel to prove the webhook works.
 
 Every add, edit, announcement, start and delete is in the audit log.

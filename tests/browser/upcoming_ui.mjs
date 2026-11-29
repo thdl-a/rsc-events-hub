@@ -1,5 +1,5 @@
 // Browser: the upcoming-event cards on the player home (countdown, expand, phone width), the demo, and the staff Events tab.
-import fs from "node:fs"; import crypto from "node:crypto"; import puppeteer from "puppeteer-core";
+import fs from "node:fs"; import http from "node:http"; import crypto from "node:crypto"; import puppeteer from "puppeteer-core";
 const [ROOT, STATE, OUT] = process.argv.slice(2); process.chdir(ROOT);
 const B = "http://localhost:8788";
 const secret = fs.readFileSync(".dev.vars", "utf8").match(/^SESSION_SECRET=(.+)$/m)[1].trim();
@@ -9,6 +9,11 @@ const api = async (m, p, b) => (await fetch(B + p, { method: m, headers: { Cooki
 let fails = 0; const ok = (c, m, x = "") => { console.log(`${c ? "PASS" : "FAIL"} ${m}${c ? "" : " " + JSON.stringify(x).slice(0, 400)}`); if (!c) fails++; };
 const etH = (m) => Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hourCycle: "h23", hour: "2-digit" }).format(new Date(m)));
 const at = (days, hour) => { let m = Math.floor((Date.now() + days * 864e5) / 1800e3) * 1800e3; while (etH(m) !== 0 || new Date(m).getUTCMinutes() !== 0) m -= 1800e3; return new Date(m + hour * 3600e3).toISOString(); };
+
+// A tiny stand-in for Discord's webhook (the test server posts to :8797) so Announce can be clicked for real.
+const posts = []; let nextId = 9000;
+const mock = http.createServer((req, res) => { let b = ""; req.on("data", (d) => (b += d)); req.on("end", () => { posts.push({ method: req.method, body: b ? JSON.parse(b) : null }); res.writeHead(200, { "Content-Type": "application/json" }); res.end(JSON.stringify({ id: String(nextId++) })); }); });
+await new Promise((r) => mock.listen(8797, r));
 
 await api("DELETE", "/api/admin/tournament"); // no tournament, so the upcoming card takes the empty-state slot
 const a = await api("POST", "/api/admin/upcoming", { title: "Friday Cup", summary: "3v3 single elimination, all tiers.", details: "Sign up solo and get a balanced team.\nBest of 5, best of 7 in the final.", startsAt: at(3, 20), signupsOpenAt: at(1, 18), signupCloseAt: at(3, 19), announcementUrl: "https://discord.com/channels/111111111111111111/222222222222222222/333333333333333333" });
@@ -112,8 +117,63 @@ for (const [w, label] of [[1300, "desktop"], [375, "phone"]]) {
   await api("DELETE", `/api/admin/upcoming/${ev2.id}`);
 }
 
+// Role list editor and per-announcement ping ticks.
+{
+  const R1 = "123456789012345678", R2 = "223456789012345678";
+  await api("PUT", "/api/admin/upcoming/settings", { roles: [{ id: R1, label: "Events" }, { id: R2, label: "Tournaments" }], everyoneOk: false });
+  for (const [w, label] of [[1300, "desktop"], [375, "phone"]]) {
+    const pg = await open("/admin", w, HEAD, () => localStorage.setItem("rscev_admintab", "events"));
+    const rows = await pg.$$eval(".upRoleRow", (r) => r.map((x) => [x.querySelector(".upRL").value, x.querySelector(".upRI").value]));
+    ok(rows.length === 2 && rows[0][0] === "Events" && rows[1][1] === R2, `role list (${label}): saved roles show with labels`, rows);
+    ok((await pg.$$("[data-upping]")).length >= 4 && (await pg.$$eval("[data-upping]:not([value=everyone])", (c) => c.every((x) => x.checked))), `role list (${label}): each event has a tick per role, all ticked`);
+    ok((await pg.$$('[data-upping][value="everyone"]')).length === 0, `role list (${label}): no @everyone tick until a Head allows it`);
+    ok((await overflow(pg)) <= 1, `role list (${label}): no sideways scroll`);
+    await shot(pg, `upcoming-roles-${label}`);
+    await pg.close();
+  }
+  const pg = await open("/admin", 1300, HEAD, () => localStorage.setItem("rscev_admintab", "events"));
+  // Remove a row, add one, allow @everyone, save.
+  await pg.click(".upRoleRow .upRX");
+  await pg.click("#upRoleAdd");
+  await pg.$$eval(".upRoleRow", (r) => { const last = r[r.length - 1]; last.querySelector(".upRL").value = "Casual"; last.querySelector(".upRI").value = "323456789012345678"; });
+  await pg.click("#upEveryoneOk");
+  await pg.click("#upRoleSave");
+  await new Promise((r) => setTimeout(r, 1200));
+  let c = (await api("GET", "/api/admin/upcoming")).connection;
+  ok(c.roles.map((x) => x.label).join() === "Tournaments,Casual" && c.everyoneOk === true, "role list: remove, add and allow @everyone all saved", c);
+  await pg.reload({ waitUntil: "networkidle0" });
+  const every = await pg.$$('[data-upping][value="everyone"]');
+  ok(every.length >= 2 && !(await pg.$eval('[data-upping][value="everyone"]', (x) => x.checked)), "@everyone tick appears once allowed, and starts unticked");
+  // Announce with one role unticked: the confirm names who gets pinged, and the post carries only the ticked ones.
+  let confirmText = "";
+  pg.removeAllListeners("dialog"); pg.on("dialog", async (d) => { confirmText = d.message(); await d.accept(); });
+  const evId = (await api("POST", "/api/admin/upcoming", { title: "Tick test", startsAt: at(8, 20) })).id;
+  await pg.reload({ waitUntil: "networkidle0" });
+  await pg.click(`[data-upping="${evId}"][value="223456789012345678"]`.replace("223456789012345678", R2)); // untick Tournaments
+  await pg.click(`[data-upann="${evId}"]`);
+  await new Promise((r) => setTimeout(r, 1500));
+  ok(/This pings: Casual\./.test(confirmText), "announce confirm lists exactly the ticked roles", confirmText);
+  const posted = (await api("GET", "/api/admin/upcoming")).events.find((e) => e.id === evId);
+  const sent = posts.filter((p) => p.method === "POST").pop()?.body;
+  ok(sent && JSON.stringify(sent.allowed_mentions.roles) === JSON.stringify(["323456789012345678"]) && !sent.content.includes("223456789012345678"), "what Discord received: only the ticked role", sent);
+  ok(posted.announced && posted.pinged.roles.join() === "323456789012345678" && posted.pinged.everyone === false, "the post pinged only the ticked role", posted.pinged);
+  // The @everyone confirm is blunt.
+  const ev3 = (await api("POST", "/api/admin/upcoming", { title: "Everyone test", startsAt: at(9, 20) })).id;
+  await pg.reload({ waitUntil: "networkidle0" });
+  await pg.click(`[data-upping="${ev3}"][value="everyone"]`);
+  confirmText = "";
+  pg.removeAllListeners("dialog"); pg.on("dialog", async (d) => { confirmText = d.message(); await d.dismiss(); });
+  await pg.click(`[data-upann="${ev3}"]`);
+  await new Promise((r) => setTimeout(r, 600));
+  ok(/WHOLE server/.test(confirmText), "@everyone confirm warns it notifies the whole server", confirmText);
+  ok(!(await api("GET", "/api/admin/upcoming")).events.find((e) => e.id === ev3).announced, "cancelling the confirm posts nothing");
+  await pg.close();
+  await api("DELETE", `/api/admin/upcoming/${evId}`); await api("DELETE", `/api/admin/upcoming/${ev3}`);
+  await api("PUT", "/api/admin/upcoming/settings", { roles: [{ id: R1, label: "Events" }], everyoneOk: false });
+}
+
 ok(!errs.length, "no JS errors", errs);
 await api("DELETE", `/api/admin/upcoming/${a.id}`); await api("DELETE", `/api/admin/upcoming/${b.id}`);
-await br.close();
+await br.close(); mock.close();
 console.log(fails ? `\n${fails} FAILED` : "\nALL PASSED");
 process.exit(fails ? 1 : 0);

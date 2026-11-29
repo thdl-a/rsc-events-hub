@@ -8,6 +8,7 @@ First release candidate.
 - When no event is running, the home page shows the last event's champions, your own season card (rank, points, events, best finish), the season top 5 with the all-time title leader, and a short "How events work" guide.
 
 ### Upcoming events
+- Discord pings: Heads keep a list of up to 5 labelled roles (add and remove on the Events tab); each announcement has a tick per role, and an optional, off-by-default @everyone that a Head must allow first. The card records who was pinged; edits never ping again. Migration 0020 (additive; the first role mirrors the old single setting).
 - Events tab: staff add upcoming events (title, summary, details, start, signups open/close, optional Discord link). Players see them on the home page with a live countdown; click for the details.
 - Announce to Discord through a webhook (no bot): posts an embed with the events-role ping and time-zone-aware timestamps, and keeps the post updated when the event is edited. Or Copy for Discord to paste by hand.
 - Start event turns an upcoming event into the tournament draft.
