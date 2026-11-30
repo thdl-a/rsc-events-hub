@@ -1,7 +1,7 @@
 import { subsByTeam } from "./subs";
 import { json, readBody } from "./http";
 import { prepareReview, undoReview } from "./review";
-import { bracketView, ensureLobbies, goLive, resetBracket } from "./series";
+import { bracketView, ensureLobbies, goLive, readLobbies, resetBracket } from "./series";
 import { checkTeamName, teamNames } from "./names";
 import { getRatings, loadMms, nameMap, type Rating } from "./sheets";
 import type { GroupSeries } from "./bracket";
@@ -413,11 +413,13 @@ async function buildView(db: D1Database, t: TournamentRow, discordId: string | n
   // A matchup decided since the last read gets its lobby now. Only for viewers who can see lobbies (staff, or a player
   // on a team), so signed-out and teamless page loads never write. ensureLobbies never throws.
   if (t.status === "live" && (isAdmin || myTeamId !== null)) await ensureLobbies(db);
+  // One read for every bracket, and only for those who may see lobbies: staff (any bracket view), or a player on a team while live.
+  const lobbyMap = (isAdmin && showBrackets) || (myTeamId !== null && t.status === "live") ? await readLobbies(db) : undefined;
   const bracketList = await Promise.all(brackets.map(async (b) => {
     const bt = teams.filter((x) => x.bracketId === b.id);
     return {
       id: b.id, name: b.name, keys: b.keys, format: b.format, status: b.status, teamCount: bt.length,
-      bracket: showBrackets && b.status !== "review" ? await bracketView(db, b.id, myTeamId, isAdmin) : null,
+      bracket: showBrackets && b.status !== "review" ? await bracketView(db, b.id, myTeamId, isAdmin, lobbyMap) : null,
     };
   }));
   const myBracket = bracketList.find((b) => b.id === (me?.bracketId ?? null));

@@ -371,8 +371,12 @@ export interface Lobby { room: string; pass: string }
  * Give every series still to be played (status 'ready': both teams known, no result yet; a disputed report is still 'ready')
  * a lobby: room RSC100, RSC101, … in bracket order, and a random passcode. Series with a removed team are skipped.
  * Called when someone who can see lobbies reads a live bracket, so a lobby appears as soon as a matchup is decided,
- * whatever decided it. Each insert takes the next room number inside the statement itself, and rooms are UNIQUE,
- * so two readers at once can't hand out the same room; anything a race skips is picked up by the next read.
+ * whatever decided it.
+ * Cost: one query to find the missing lobbies, then ONE insert for all of them, however many brackets and series
+ * (D1 counts every statement, even inside a batch, toward the Free plan's 50 per request; go-live in a 9-tier event
+ * needs dozens of lobbies at once). The insert skips any lobby another request created in the meantime, and numbers
+ * the rest from the highest room at that moment, all inside the one statement, so rooms are never handed out twice
+ * and stay gap-free. Rooms are also UNIQUE in the table as a backstop.
  * Never throws: a failure (D1 busy, or the table missing because the worker was deployed before migration 0022)
  * is logged and the page simply shows no new lobby until a later read succeeds.
  */
@@ -387,19 +391,29 @@ async function createLobbies(db: D1Database) {
       AND NOT EXISTS (SELECT 1 FROM lobbies l WHERE l.series_id = s.id AND l.team_lo = MIN(s.team_a, s.team_b) AND l.team_hi = MAX(s.team_a, s.team_b))
     ORDER BY s.bracket_id, s.round, s.bracket, s.slot, s.id`).all<{ id: number; lo: number; hi: number }>();
   if (!results.length) return;
-  await db.batch(results.map((r) => db.prepare("INSERT OR IGNORE INTO lobbies (series_id, team_lo, team_hi, room, pass) VALUES (?, ?, ?, (SELECT COALESCE(MAX(room), 99) + 1 FROM lobbies), ?)")
-    .bind(r.id, r.lo, r.hi, passcode())));
+  // One bound parameter (a JSON list in bracket order) keeps this inside D1's 100-parameter limit for any number of lobbies.
+  const todo = JSON.stringify(results.map((r) => [r.id, r.lo, r.hi, passcode()]));
+  await db.prepare(`WITH todo AS (
+      SELECT json_extract(j.value, '$[0]') AS sid, json_extract(j.value, '$[1]') AS lo, json_extract(j.value, '$[2]') AS hi,
+             json_extract(j.value, '$[3]') AS pass, j.key AS k
+      FROM json_each(?) j
+      WHERE NOT EXISTS (SELECT 1 FROM lobbies l WHERE l.series_id = json_extract(j.value, '$[0]')
+                          AND l.team_lo = json_extract(j.value, '$[1]') AND l.team_hi = json_extract(j.value, '$[2]'))
+    )
+    INSERT OR IGNORE INTO lobbies (series_id, team_lo, team_hi, room, pass)
+    SELECT sid, lo, hi, (SELECT COALESCE(MAX(room), 99) FROM lobbies) + ROW_NUMBER() OVER (ORDER BY k), pass FROM todo ORDER BY k`).bind(todo).run();
 }
 
-/** Lobbies of one bracket's series, by series id (only the one for the series' current pair of teams). Empty on any error. */
-async function lobbiesOf(db: D1Database, bid: number): Promise<Map<number, Lobby>> {
-  try { return await readLobbies(db, bid); }
-  catch (e) { console.error("lobbiesOf failed", e); return new Map(); }
-}
-async function readLobbies(db: D1Database, bid: number) {
-  const { results } = await db.prepare(`SELECT l.series_id, l.room, l.pass FROM lobbies l JOIN series s ON s.id = l.series_id
-    WHERE s.bracket_id = ? AND l.team_lo = MIN(s.team_a, s.team_b) AND l.team_hi = MAX(s.team_a, s.team_b)`).bind(bid).all<{ series_id: number; room: number; pass: string }>();
-  return new Map(results.map((r) => [r.series_id, { room: `RSC${r.room}`, pass: r.pass } as Lobby]));
+/**
+ * Every current lobby, by series id: one query for all brackets (only the lobby for each series' current pair of teams).
+ * Empty on any error. Callers decide who may see which: see bracketView.
+ */
+export async function readLobbies(db: D1Database): Promise<Map<number, Lobby>> {
+  try {
+    const { results } = await db.prepare(`SELECT l.series_id, l.room, l.pass FROM lobbies l
+      JOIN series s ON s.id = l.series_id AND l.team_lo = MIN(s.team_a, s.team_b) AND l.team_hi = MAX(s.team_a, s.team_b)`).all<{ series_id: number; room: number; pass: string }>();
+    return new Map(results.map((r) => [r.series_id, { room: `RSC${r.room}`, pass: r.pass } as Lobby]));
+  } catch (e) { console.error("readLobbies failed", e); return new Map(); }
 }
 
 // ---------- read model ----------
@@ -408,7 +422,7 @@ async function readLobbies(db: D1Database, bid: number) {
  * `staff` adds each dispute's note and each series' lobby. Both are only ever for staff, plus the teams concerned
  * (the disputing team's own note, and a team's own lobbies in `mine` / `myLobbies` below). Never pass staff for anyone else.
  */
-export async function bracketView(db: D1Database, bid: number, myTeam: number | null, staff = false) {
+export async function bracketView(db: D1Database, bid: number, myTeam: number | null, staff = false, allLobbies?: Map<number, Lobby>) {
   const [sr, tr, rr] = await db.batch([
     db.prepare("SELECT * FROM series WHERE bracket_id = ? ORDER BY bracket, round, slot").bind(bid),
     db.prepare("SELECT id, name, seed, grp, removed_at FROM teams WHERE bracket_id = ?").bind(bid),
@@ -439,8 +453,8 @@ export async function bracketView(db: D1Database, bid: number, myTeam: number | 
   // In groups the bracket "seed" slot shows the group letter instead.
   const team = (id: number | null) => (id === null ? null : { id, name: teams.get(id)?.name ?? "?", seed: isGroups ? null : teams.get(id)?.seed ?? null, grp: teams.get(id)?.grp ?? null, ...(teams.get(id)?.removed_at ? { removed: true } : {}) });
 
-  // Only read lobbies for staff, or for a viewer whose team is in this bracket: saves a query per other bracket in split events.
-  const lobbies = staff || (myTeam !== null && teams.has(myTeam)) ? await lobbiesOf(db, bid) : new Map<number, Lobby>();
+  // Lobbies (read once for every bracket by the caller) are used only for staff, or for a viewer whose team is in this bracket.
+  const lobbies = allLobbies && (staff || (myTeam !== null && teams.has(myTeam))) ? allLobbies : new Map<number, Lobby>();
   const view = series.map((s) => {
     const r = reports.get(s.id);
     return {

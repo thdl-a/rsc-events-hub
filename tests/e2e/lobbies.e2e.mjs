@@ -203,6 +203,16 @@ const ready = all.filter((x) => x.status === "ready");
 ok(ready.length >= 4 && ready.every((x) => x.lobby), "groups: every ready series has a lobby", ready.length);
 const roomsNow = all.filter((x) => x.lobby).map((x) => Number(x.lobby.room.slice(3))).sort((a, b) => a - b);
 ok(roomsNow[0] === 100 && roomsNow.every((n, i) => n === 100 + i), "a new event's rooms start again at RSC100, with no gaps", roomsNow);
+// many lobbies at once, many readers at once: each series exactly one lobby, rooms unique and gap-free
+sql("DELETE FROM lobbies");
+const someone = memberCk(v, ready[0].teamA.id);
+await Promise.all(Array.from({ length: 10 }, (_, i) => call(i % 2 ? someone : A, "GET", "/api/tournament")));
+const lr = sql("SELECT series_id, room, pass FROM lobbies ORDER BY room");
+ok(lr.length === ready.length && new Set(lr.map((x) => x.series_id)).size === lr.length, "10 simultaneous first loads: exactly one lobby per open series", [lr.length, ready.length]);
+ok(lr.every((x, i) => x.room === 100 + i) && lr.every((x) => /^[1-9]\d{3}$/.test(x.pass)), "…rooms RSC100 up with no gaps or repeats, 4-digit passwords", lr.map((x) => x.room));
+ok(new Set(lr.map((x) => x.pass)).size > 1, "…and the passwords differ", lr.map((x) => x.pass));
+v = await staff(); // the lobbies were just recreated: compare against the fresh ones
+ready.splice(0, ready.length, ...seriesOf(v).filter((x) => x.status === "ready"));
 const teamId = ready[0].teamA.id;
 const myOpen = ready.filter((x) => x.teamA.id === teamId || x.teamB.id === teamId);
 const gp = await call(memberCk(v, teamId), "GET", "/api/tournament");
