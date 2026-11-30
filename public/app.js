@@ -246,12 +246,11 @@ function tournamentPanel(t, home, me, upcoming = []) {
 
 // ---------- wiring ----------
 
-let lastStatus = null, isStaff = false;
+let lastStatus = null;
 async function load() {
   const [me, t, home, up] = await Promise.all([api("/api/me").catch(() => ({ loggedIn: false })), api("/api/tournament").catch(() => ({ exists: false })), api("/api/home").catch(() => null), api("/api/upcoming").catch(() => ({ events: [] }))]);
   const upcoming = up?.events ?? [];
   renderHeader(me, "home");
-  isStaff = !!me.isAdmin;
   const gp = gatePage(me);
   if (gp) {
     // Not allowed in yet (server check): just the sign-in / join screen, with any sign-in error above it.
@@ -307,4 +306,4 @@ async function load() {
 }
 
 load();
-autoRefresh(load, () => !LIVE_STATUSES.includes(lastStatus), () => (isStaff ? 60000 : 120000)); // players 2 min, staff 1 min (they can reload any time)
+autoRefresh(load, () => !LIVE_STATUSES.includes(lastStatus), () => 60000); // everyone, every minute while an event is live

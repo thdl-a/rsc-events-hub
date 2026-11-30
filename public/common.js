@@ -30,7 +30,7 @@ async function api(path, method = "GET", body) {
 }
 
 /**
- * Re-run a page's load() every `every()` ms (default 30 s; players 2 min, staff 1 min) while the tab is visible, so signups, reports and bracket moves show up without a reload.
+ * Re-run a page's load() every `every()` ms (default 30 s; the player and Admin pages use 1 min) while the tab is visible, so signups, reports and bracket moves show up without a reload.
  * Never while someone is typing in a field, and `skip()` can hold it back (an open editor, a page that has nothing live).
  */
 function autoRefresh(load, skip = () => false, every = () => 30000) {

@@ -137,7 +137,7 @@ You need a draft event first: either from **Start event** on the Events tab, or 
 
 The Run tab is where you do most of the work. An event moves through these stages, shown as a row of steps at the top: **Draft, Signups open, Signups closed, Team review, Live, Complete**. There is no check-in: a player or team that is signed up counts as present. You move forward with the large button at the top of the tab. The site makes one move on its own: it closes signups at the signups close time. If the start time passes and the bracket has not started, a banner on the Run tab reminds you.
 
-While an event is in progress the Run page refreshes every minute and the player page every 2 minutes, and both refresh as soon as you return to the tab, so you do not need to reload.
+While an event is in progress the Run page and the player page both refresh every minute, and both refresh as soon as you return to the tab, so you do not need to reload.
 
 ### 1. Open signups
 
