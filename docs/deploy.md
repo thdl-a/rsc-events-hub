@@ -14,6 +14,7 @@ Do this between events, never while one is running.
 2. **Back up the database:** `scripts/backup.sh`. Keep the file private (it contains player data).
 3. **Turn on maintenance mode** (Admin page, Admin tab, with a message such as "Back in about 15 minutes"). If the site is already broken, use `npx wrangler deploy --var MAINTENANCE:1` instead.
 4. **Apply new migrations first:** `npm run db:migrate:remote`. Migrations only add tables and columns, so the old code keeps working until the new code is deployed. Never deploy before this step: new code reading a column that isn't there yet breaks those pages (for example, the Events tab and the home page's upcoming list fail with "no such column").
+   For example, migration `0022_lobbies.sql` must be applied before the lobby code is deployed. The site keeps working without it (lobbies are skipped and an error is logged), but no lobbies appear until the table exists.
 5. **Deploy the code:** `npx wrangler deploy` (without `--var MAINTENANCE:1` once you are done, otherwise the hard switch stays on).
 6. **Smoke test as staff:**
    - Home page loads and you are signed in.

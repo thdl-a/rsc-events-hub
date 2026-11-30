@@ -410,7 +410,9 @@ async function buildView(db: D1Database, t: TournamentRow, discordId: string | n
 
   const myTeamId = (me?.teamId as number | null | undefined) ?? null;
   const showBrackets = ["live", "complete", "exported"].includes(t.status);
-  if (t.status === "live") await ensureLobbies(db); // a matchup decided since the last read gets its lobby now
+  // A matchup decided since the last read gets its lobby now. Only for viewers who can see lobbies (staff, or a player
+  // on a team), so signed-out and teamless page loads never write. ensureLobbies never throws.
+  if (t.status === "live" && (isAdmin || myTeamId !== null)) await ensureLobbies(db);
   const bracketList = await Promise.all(brackets.map(async (b) => {
     const bt = teams.filter((x) => x.bracketId === b.id);
     return {

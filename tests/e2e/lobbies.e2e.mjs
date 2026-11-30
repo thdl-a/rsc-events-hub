@@ -74,6 +74,35 @@ for (const p of ["/api/stats/archive", "/api/stats/seasons", "/api/home", "/api/
   const x = await call(p1a, "GET", p);
   ok(found(x).length === 0 && rooms(x.text).length === 0, `${p}: no lobby`, x.status);
 }
+// ===== who triggers lobby creation =====
+const lobbyCount = () => sql("SELECT COUNT(*) n FROM lobbies")[0].n;
+sql("DELETE FROM lobbies");
+await call("", "GET", "/api/tournament");
+await call(mint("996000000000000777"), "GET", "/api/tournament");
+ok(lobbyCount() === 0, "signed-out and teamless page loads never create lobbies", lobbyCount());
+await call(p2a, "GET", "/api/tournament");
+ok(lobbyCount() === 2, "a player on a team does (both open series get theirs)", lobbyCount());
+// put the original lobbies back so the checks below can compare
+sql(`DELETE FROM lobbies; INSERT INTO lobbies (series_id, team_lo, team_hi, room, pass) VALUES
+  (${s1.id}, ${Math.min(s1.teamA.id, s1.teamB.id)}, ${Math.max(s1.teamA.id, s1.teamB.id)}, ${s1.lobby.room.slice(3)}, '${s1.lobby.pass}'),
+  (${s2.id}, ${Math.min(s2.teamA.id, s2.teamB.id)}, ${Math.max(s2.teamA.id, s2.teamB.id)}, ${s2.lobby.room.slice(3)}, '${s2.lobby.pass}')`);
+
+// ===== a lobby failure never breaks the page =====
+sql("ALTER TABLE lobbies RENAME TO lobbies_gone"); // as if the worker were deployed before migration 0022
+for (const [who, label] of [[A, "staff"], [p1a, "a player in a series"], ["", "signed out"]]) {
+  const x = await call(who, "GET", "/api/tournament");
+  const ss = seriesOf(x);
+  ok(x.status === 200 && ss.length === seriesOf(v).length && ss.filter((y) => y.status === "ready").length === 2, `lobbies table missing: ${label} still gets the full bracket`, [x.status, ss.length, x.error]);
+  ok(found(x).length === 0, `…with no lobby (${label})`, found(x));
+}
+const p1Fail = await call(p1a, "GET", "/api/tournament");
+ok(p1Fail.me?.series?.seriesId === s1.id && p1Fail.me.series.lobby === null && (p1Fail.me.lobbies ?? []).length === 0, "…and the player's series card still works, just without the lobby", p1Fail.me?.series);
+const rep1 = await call(p1a, "POST", `/api/series/${s1.id}/report`, { us: Math.floor(s1.bestOf / 2) + 1, them: 0 });
+ok(rep1.ok, "…and results can still be reported", rep1);
+sql(`ALTER TABLE lobbies_gone RENAME TO lobbies; DELETE FROM reports WHERE series_id = ${s1.id}`);
+const back = await call(p1a, "GET", "/api/tournament");
+ok(back.me?.series?.lobby?.room === s1.lobby.room, "once the table is back the lobby shows again, unchanged", back.me?.series?.lobby);
+
 // a staff member sees every lobby
 ok(new Set(found(v)).size === 2 && seriesOf(v).filter((x) => x.lobby).length === 2, "staff see every lobby (and only real ones)", found(v));
 
@@ -111,6 +140,28 @@ const f3 = seriesOf(v).find((x) => x.id === final.id);
 ok(f3.lobby?.room === f1.lobby.room && f3.lobby.pass === f1.lobby.pass, "switching back to the original pairing restores the original lobby", [f1.lobby, f3.lobby]);
 ok(new Set(sql("SELECT room FROM lobbies").map((x) => x.room)).size === sql("SELECT COUNT(*) n FROM lobbies")[0].n, "no room number is ever handed out twice");
 
+// ===== no lobby for a finished series that never had one =====
+// (s1 and s2 are finished here and the final is ready.) Drop the semis' lobbies: a read must not give finished series new ones.
+sql(`DELETE FROM lobbies WHERE series_id IN (${s1.id}, ${s2.id})`);
+await call(A, "GET", "/api/tournament");
+ok(sql(`SELECT COUNT(*) n FROM lobbies WHERE series_id IN (${s1.id}, ${s2.id})`)[0].n === 0, "finished series are not given lobbies (rooms stay gap-free for the series still to play)");
+// put them back as they were (rooms RSC100/101), so numbering below is unaffected
+sql(`INSERT INTO lobbies (series_id, team_lo, team_hi, room, pass) VALUES
+  (${s1.id}, ${Math.min(s1.teamA.id, s1.teamB.id)}, ${Math.max(s1.teamA.id, s1.teamB.id)}, ${s1.lobby.room.slice(3)}, '${s1.lobby.pass}'),
+  (${s2.id}, ${Math.min(s2.teamA.id, s2.teamB.id)}, ${Math.max(s2.teamA.id, s2.teamB.id)}, ${s2.lobby.room.slice(3)}, '${s2.lobby.pass}')`);
+
+// ===== a removed team =====
+const fNow = seriesOf(await staff()).find((x) => x.id === final.id);
+const gone = fNow.teamB.id, stay = fNow.teamA.id;
+sql(`UPDATE teams SET removed_at = datetime('now') WHERE id = ${gone}`);
+const stayer = await call(memberCk(v, stay), "GET", "/api/tournament");
+ok(stayer.me?.series?.seriesId === final.id ? stayer.me.series.lobby === null : true, "a series against a removed team shows the remaining team no lobby", stayer.me?.series);
+ok(!(stayer.me?.lobbies ?? []).some((l) => l.seriesId === final.id) && !stayer.text.includes(fNow.lobby.room), "…and it is not in their open lobbies", stayer.me?.lobbies);
+sql(`DELETE FROM lobbies WHERE series_id = ${final.id}`);
+await call(A, "GET", "/api/tournament");
+ok(sql(`SELECT COUNT(*) n FROM lobbies WHERE series_id = ${final.id}`)[0].n === 0, "…and no new lobby is made for it");
+sql(`UPDATE teams SET removed_at = NULL WHERE id = ${gone}`);
+
 // ===== many readers at once right after a matchup is decided =====
 await call(A, "POST", `/api/admin/series/${final.id}`, { clear: true, confirm: true });
 await call(A, "POST", `/api/admin/series/${s2.id}`, { clear: true, confirm: true });
@@ -121,6 +172,15 @@ const fl = sql(`SELECT room, pass FROM lobbies WHERE series_id = ${final.id}`);
 ok(fl.length === 1, "12 simultaneous page loads create exactly one lobby for the final", fl);
 ok(new Set(sql("SELECT room FROM lobbies").map((x) => x.room)).size === sql("SELECT COUNT(*) n FROM lobbies")[0].n, "…and rooms stay unique");
 
+// ===== Start event (from an upcoming event) =====
+const etH = (m) => Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hourCycle: "h23", hour: "2-digit" }).format(new Date(m)));
+const at = (days, hour) => { let m = Math.floor((Date.now() + days * 864e5) / 1800e3) * 1800e3; while (etH(m) !== 0 || new Date(m).getUTCMinutes() !== 0) m -= 1800e3; return new Date(m + hour * 3600e3).toISOString(); };
+const up = await call(A, "POST", "/api/admin/upcoming", { title: "Lobby Start", summary: "x", details: "", startsAt: at(3, 20), signupsOpenAt: null, signupCloseAt: at(3, 19) });
+ok(up.ok && up.id, "an upcoming event to start", up);
+const before = lobbyCount();
+const st1 = await call(A, "POST", `/api/admin/upcoming/${up.id}/start`);
+ok(st1.status === 409 && lobbyCount() === before && before > 0, "Start while an event is running is refused and leaves its lobbies alone", [st1.status, before, lobbyCount()]);
+
 // ===== a new event starts again at RSC100 =====
 sql(`UPDATE tournament SET config = json_set(config, '$.test', json('true'))`); // back to a test event, which can be cleared from any stage
 const del = await call(A, "DELETE", "/api/admin/tournament");
@@ -129,6 +189,12 @@ ok(sql("SELECT COUNT(*) n FROM lobbies")[0].n === 0, "clearing the event removes
 sql("INSERT INTO lobbies (series_id, team_lo, team_hi, room, pass) VALUES (999999, 1, 2, 555, '1234')"); // a leftover from some older path
 await call(A, "POST", "/api/admin/tournament", { name: "Next", test: true });
 ok(sql("SELECT COUNT(*) n FROM lobbies")[0].n === 0, "creating a new event clears any leftover lobbies");
+await call(A, "DELETE", "/api/admin/tournament");
+sql("INSERT INTO lobbies (series_id, team_lo, team_hi, room, pass) VALUES (999999, 1, 2, 555, '1234')");
+const st2 = await call(A, "POST", `/api/admin/upcoming/${up.id}/start`);
+ok(st2.ok && lobbyCount() === 0, "starting an upcoming event also clears leftover lobbies", [st2, lobbyCount()]);
+await call(A, "DELETE", "/api/admin/tournament");
+sql(`DELETE FROM upcoming_events WHERE id = ${up.id}`);
 
 // ===== groups: a team with several open series sees each lobby =====
 v = await setup("Lobby groups", 24, "groups");
