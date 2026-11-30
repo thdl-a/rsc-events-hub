@@ -4,6 +4,10 @@
 
 First release candidate.
 
+### Disputes
+- The dispute banner now lists each disputed series (teams, round, bracket) and jumps to it, switching bracket if needed; the series editor shows which team disputed.
+- A player disputing a result can add a note of up to 140 characters (wrong score or in-game issue). Staff and the disputing team see it; the other team and other players never do. Migration `0021_dispute_note.sql` adds the column (additive).
+
 ### Player home
 - The signed-up and waitlist lists are grouped by tier, highest first, for everyone (the tier name only, never MMR or RSC ID).
 - A finished event shows its full final standings and points at the top of the home page, in larger type, until the event is cleared.

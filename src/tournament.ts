@@ -414,7 +414,7 @@ async function buildView(db: D1Database, t: TournamentRow, discordId: string | n
     const bt = teams.filter((x) => x.bracketId === b.id);
     return {
       id: b.id, name: b.name, keys: b.keys, format: b.format, status: b.status, teamCount: bt.length,
-      bracket: showBrackets && b.status !== "review" ? await bracketView(db, b.id, myTeamId) : null,
+      bracket: showBrackets && b.status !== "review" ? await bracketView(db, b.id, myTeamId, isAdmin) : null,
     };
   }));
   const myBracket = bracketList.find((b) => b.id === (me?.bracketId ?? null));

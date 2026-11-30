@@ -212,7 +212,9 @@ In solo 1v1 events seeds follow tier. In team events seeds are random.
 
 1. One team reports the score on the site.
 2. The other team confirms it. The result then counts and the winner advances.
-3. If they disagree the series is marked disputed. A red banner appears on the Run tab.
+3. If they disagree, the other team presses **Dispute**. They can add a short note (up to 140 characters) saying what is wrong: a wrongly reported score, or something that went wrong in the game. The series is then marked disputed.
+
+**Finding a dispute.** A red box on the Run tab lists every disputed series: the two teams, the round, the bracket and the player's note. Click a series in the list and the page switches to that bracket, highlights the series and opens its editor, which says which team disputed and shows their note. Players on the other team never see the note.
 
 **When you need to step in.**
 

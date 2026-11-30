@@ -363,17 +363,18 @@ export async function resetBracket(db: D1Database) {
 
 // ---------- read model ----------
 
-export async function bracketView(db: D1Database, bid: number, myTeam: number | null) {
+/** `staff` adds each dispute's note to the report. The note is only ever for staff and the disputing team (see `mine` below). */
+export async function bracketView(db: D1Database, bid: number, myTeam: number | null, staff = false) {
   const [sr, tr, rr] = await db.batch([
     db.prepare("SELECT * FROM series WHERE bracket_id = ? ORDER BY bracket, round, slot").bind(bid),
     db.prepare("SELECT id, name, seed, grp, removed_at FROM teams WHERE bracket_id = ?").bind(bid),
-    db.prepare(`SELECT id, series_id, score_a, score_b, status, reporter_team FROM reports WHERE ${ACTIVE_REPORT}`),
+    db.prepare(`SELECT id, series_id, score_a, score_b, status, reporter_team, dispute_note FROM reports WHERE ${ACTIVE_REPORT}`),
   ]);
   const series = sr.results as SeriesRow[];
   if (!series.length) return null;
   const teams = new Map((tr.results as { id: number; name: string; seed: number | null; grp: string | null; removed_at: string | null }[]).map((t) => [t.id, t]));
   const isGroups = series.some((s) => s.bracket === "G");
-  const reports = new Map((rr.results as { id: number; series_id: number; score_a: number; score_b: number; status: string; reporter_team: number }[]).map((r) => [r.series_id, r]));
+  const reports = new Map((rr.results as { id: number; series_id: number; score_a: number; score_b: number; status: string; reporter_team: number; dispute_note: string | null }[]).map((r) => [r.series_id, r]));
   const rounds = Math.max(...series.filter((s) => s.bracket === "W").map((s) => s.round));
   const isDouble = series.some((s) => s.bracket === "GF");
   const isSwiss = series.some((s) => s.bracket === "S");
@@ -405,7 +406,7 @@ export async function bracketView(db: D1Database, bid: number, myTeam: number | 
       adv: s.bracket === "GF" ? "a" : null,
       bestOf: s.best_of, status: s.status, teamA: team(s.team_a), teamB: team(s.team_b),
       scoreA: s.score_a, scoreB: s.score_b, winner: s.winner, forfeit: s.forfeit,
-      report: r ? { status: r.status, scoreA: r.score_a, scoreB: r.score_b, reporterTeam: r.reporter_team } : null,
+      report: r ? { status: r.status, scoreA: r.score_a, scoreB: r.score_b, reporterTeam: r.reporter_team, ...(staff && r.status === "disputed" ? { note: r.dispute_note ?? "" } : {}) } : null,
     };
   });
 
@@ -423,7 +424,8 @@ export async function bracketView(db: D1Database, bid: number, myTeam: number | 
         seriesId: s.id, roundName: s.roundName, bestOf: s.bestOf, fixed: s.fixed,
         adv: s.adv === null ? null : s.adv === side ? "us" : "them",
         opponent: side === "a" ? s.teamB!.name : s.teamA!.name,
-        report: r ? { status: r.status, byUs: r.reporterTeam === myTeam, us: mineFirst(r.scoreA, r.scoreB)[0], them: mineFirst(r.scoreA, r.scoreB)[1] } : null,
+        // The note goes back only to the team that wrote it (the one that did not report), never to the other team.
+        report: r ? { status: r.status, byUs: r.reporterTeam === myTeam, us: mineFirst(r.scoreA, r.scoreB)[0], them: mineFirst(r.scoreA, r.scoreB)[1], ...(r.status === "disputed" && r.reporterTeam !== myTeam ? { note: reports.get(s.id)?.dispute_note ?? "" } : {}) } : null,
       };
     }
   }
@@ -443,6 +445,11 @@ export async function bracketView(db: D1Database, bid: number, myTeam: number | 
 }
 
 // ---------- player endpoints ----------
+
+export const NOTE_MAX = 140;
+/** One line, trimmed, at most NOTE_MAX characters (counted as characters, so an emoji is not cut in half). */
+export const cleanNote = (v: unknown): string => (typeof v === "string" ? [...v.replace(/\s+/g, " ").trim()].slice(0, NOTE_MAX).join("") : "");
+
 
 export async function handleSeriesPlayer(req: Request, db: D1Database, rscId: string, path: string): Promise<Response | null> {
   const m = path.match(/^\/api\/series\/(\d+)\/(report|confirm|dispute|retract)$/);
@@ -478,7 +485,9 @@ export async function handleSeriesPlayer(req: Request, db: D1Database, rscId: st
 
   if (active.reporter_team === myTeam) return json({ error: "The other team has to confirm." }, 403);
   if (m[2] === "dispute") {
-    await db.prepare("UPDATE reports SET status = 'disputed', confirmed_by = ? WHERE id = ?").bind(rscId, active.id).run();
+    // Optional short note: a wrong score, or an in-game problem? Older pages send no body, which means no note.
+    const note = cleanNote((await readBody<{ note?: unknown }>(req))?.note);
+    await db.prepare("UPDATE reports SET status = 'disputed', confirmed_by = ?, dispute_note = ? WHERE id = ?").bind(rscId, note || null, active.id).run();
     return json({ ok: true });
   }
   // confirm

@@ -54,6 +54,15 @@ function peopleTable(arr, removable, bracketCol = null) {
 }
 
 const BTAB_KEY = "rscev_admin_bracket";
+/** A series to open once the page has drawn (set when a dispute link is clicked, so it works across bracket tabs). */
+let JUMP_SERIES = null;
+function openJump() {
+  const el = document.querySelector(`[data-series="${JUMP_SERIES}"]`);
+  JUMP_SERIES = null;
+  if (!el) return toast("That series was already resolved.");
+  el.click(); // opens the editor under the bracket
+  el.scrollIntoView({ block: "center", behavior: "smooth" });
+}
 
 /** Format menu for one bracket; options that don't fit its team count are disabled. */
 function formatSelect(b) {
@@ -98,7 +107,11 @@ function runTab(t) {
   const cur = bracketTab(BTAB_KEY, B, multi ? "all" : String(B[0]?.id ?? "all"));
   const curB = B.find((b) => String(b.id) === cur) ?? null;
   const allSeries = B.flatMap((b) => b.bracket?.series ?? []);
-  const disputes = allSeries.filter((x) => x.report?.status === "disputed").length;
+  const disputed = B.flatMap((b) => (b.bracket?.series ?? []).filter((x) => x.report?.status === "disputed").map((x) => ({ x, b })));
+  const disputes = disputed.length;
+  // Where each dispute is: teams, round, bracket, and the player's note. Clicking opens that series (switching bracket first if needed).
+  const disputeList = disputes ? `<div class="banner bad"><b>⚠ ${disputes} disputed series.</b> Click one to open it and set the result.
+    <ul class="disputes">${disputed.map(({ x, b }) => `<li><button class="link" data-jump="${x.id}" data-jb="${b.id}">${esc(x.teamA?.name ?? "?")} vs ${esc(x.teamB?.name ?? "?")}</button> <span class="muted">· ${esc(x.roundName)}${multi ? ` · ${esc(b.name)}` : ""}</span>${x.report.note ? `<div class="dnote">“${esc(x.report.note)}”</div>` : ""}</li>`).join("")}</ul></div>` : "";
   const pending = allSeries.filter((x) => x.report?.status === "pending").length;
   const flagged = t.teams.filter((x) => x.issues?.length).length;
   const small = multi ? B.filter((b) => b.teamCount < MIN_BRACKET_TEAMS) : [];
@@ -174,9 +187,9 @@ function runTab(t) {
   </div>
   ${bracketsPanel}
   ${(review || live) && multi ? tabsBar(B, cur, true) : ""}
-  ${cur === "all" ? overview : ""}
+  ${cur === "all" ? `${disputeList}${overview}` : ""}
   ${showBracket ? `<div class="box"><h3>${multi ? esc(curB.name) : "Bracket"} <span class="count">· ${esc(FORMAT_LABEL[curB.format] ?? "")}</span></h3>
-    ${disputes ? `<div class="banner bad">⚠ ${disputes} disputed series${multi ? " across brackets" : ""}. Click one to set the result.</div>` : pending ? `<div class="banner info">${pending} result(s) waiting for the other team to confirm.</div>` : `<p class="note" style="margin-top:0">Click a series to set a result, forfeit, or clear it.</p>`}
+    ${disputes ? disputeList : pending ? `<div class="banner info">${pending} result(s) waiting for the other team to confirm.</div>` : `<p class="note" style="margin-top:0">Click a series to set a result, forfeit, or clear it.</p>`}
     ${renderBracket(curB.bracket, { admin: true })}<div id="seriesEdit"></div></div>` : ""}
 
   ${teams.length ? `<div class="box"><h3>Teams${curB && multi ? ` · ${esc(curB.name)}` : ""} <span class="count">(${teams.length})</span></h3>${teamsTable({ ...t, teams, bracket: curB?.bracket ?? null }, multi && !curB ? bname : null)}
@@ -610,6 +623,11 @@ async function load() {
   on("doPlace", rv(() => api("/api/admin/review/place", "POST", { rscId: $("placeWho").value || $("placeRsc").value.trim(), teamId: Number($("placeTeam").value) }), "Placed."));
   on("rebalance", rv(async () => { if (!confirm("Re-run balancing? Manual swaps will be lost.")) throw new Error("Cancelled."); await api("/api/admin/review/rebalance", "POST", $("rebalance").dataset.bracket ? { bracketId: Number($("rebalance").dataset.bracket) } : {}); }, "Rebalanced."));
   document.querySelectorAll("[data-btab]").forEach((b) => (b.onclick = () => { setBracketTab(BTAB_KEY, b.dataset.btab); load(); }));
+  document.querySelectorAll("[data-jump]").forEach((b) => (b.onclick = () => {
+    JUMP_SERIES = Number(b.dataset.jump);
+    if (document.querySelector(`[data-series="${JUMP_SERIES}"]`)) return openJump(); // already on that bracket
+    setBracketTab(BTAB_KEY, b.dataset.jb); load(); // the series lives in another bracket: switch, then open it once drawn
+  }));
   const bg = (fn, done) => guard("bMsg", fn, done);
   document.querySelectorAll("[data-merge]").forEach((b) => (b.onclick = bg(() => api(`/api/admin/review/brackets/${b.dataset.merge}/merge`, "POST", { dir: b.dataset.dir }), "Brackets merged.")));
   document.querySelectorAll("[data-split]").forEach((b) => (b.onclick = bg(() => api(`/api/admin/review/brackets/${b.dataset.split}/split`, "POST"), "Bracket split.")));
@@ -619,8 +637,10 @@ async function load() {
       const sr = (t.brackets ?? []).flatMap((b) => b.bracket?.series ?? []).find((x) => x.id === Number(el.dataset.series));
       document.querySelectorAll(".bs.sel").forEach((x) => x.classList.remove("sel"));
       el.classList.add("sel");
-      const rep = sr.report ? `<div class="banner ${sr.report.status === "disputed" ? "bad" : "info"}">${sr.report.status === "disputed" ? "⚠ Disputed" : "Pending"} report: ${esc(sr.teamA.name)} ${sr.report.scoreA} – ${sr.report.scoreB} ${esc(sr.teamB.name)}</div>` : "";
-      $("seriesEdit").innerHTML = `<div class="series-card" style="margin-top:12px"><h3>${esc(sr.roundName)} · ${seriesLen(sr)}</h3>${rep}
+      const dis = sr.report?.status === "disputed";
+      const disBy = dis ? (sr.report.reporterTeam === sr.teamA?.id ? sr.teamB : sr.teamA) : null; // the team that did not report is the one that disputed
+      const rep = sr.report ? `<div class="banner ${dis ? "bad" : "info"}">${dis ? "⚠ Disputed" : "Pending"} report: ${esc(sr.teamA.name)} ${sr.report.scoreA} – ${sr.report.scoreB} ${esc(sr.teamB.name)}${dis ? `<div class="dnote">${disBy ? `${esc(disBy.name)} disputed` : "Disputed"}${sr.report.note ? `: “${esc(sr.report.note)}”` : ", with no note."}</div>` : ""}</div>` : "";
+      $("seriesEdit").innerHTML = `<div class="series-card" style="margin-top:12px"><h3>${esc(sr.roundName)}${(t.brackets ?? []).length > 1 ? ` · ${esc((t.brackets ?? []).find((b) => (b.bracket?.series ?? []).some((z) => z.id === sr.id))?.name ?? "")}` : ""} · ${seriesLen(sr)}</h3>${rep}
         <div class="scorebox"><span class="nm">${esc(sr.teamA.name)}</span><input id="eA" type="number" min="${sr.adv ? 1 : 0}" value="${sr.scoreA ?? (sr.adv ? 1 : "")}" aria-label="${esc(sr.teamA.name)} wins"><span class="vs">–</span><input id="eB" type="number" min="0" value="${sr.scoreB ?? ""}" aria-label="${esc(sr.teamB.name)} wins"><span class="nm">${esc(sr.teamB.name)}</span></div>
         <div class="row" style="margin-top:8px"><button class="primary" id="eSave">Set result</button><button id="eFfA">${esc(sr.teamA.name)} forfeits</button><button id="eFfB">${esc(sr.teamB.name)} forfeits</button><button class="danger" id="eClear">Clear result</button></div>
         ${sr.adv ? `<p class="note">${esc(sr.teamA.name)} (upper bracket) starts 1-0: include that free game, so their score is at least 1.</p>` : ""}
@@ -644,6 +664,8 @@ async function load() {
     el.onclick = open;
     el.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } };
   });
+
+  if (JUMP_SERIES !== null) openJump();
 
   // ---- Setup ----
   // Event date & start time drive the signups close time (30 minutes before), unless it was edited by hand this session.

@@ -76,10 +76,14 @@ function actionBoxes(t) {
     if (ms.adv) html += `<p class="note" style="margin-top:0">${ms.adv === "us" ? "You start 1-0 (upper bracket advantage)." : `${esc(ms.opponent)} starts 1-0 (upper bracket advantage).`} Count that free game in the score you report.</p>`;
     if (!r) html += `<div class="scorebox"><span>Us</span><input id="sUs" type="number" min="${minUs}" max="${max}" ${minUs ? 'value="1"' : ""} aria-label="Our wins"><span class="vs">–</span><input id="sThem" type="number" min="${minThem}" max="${max}" ${minThem ? 'value="1"' : ""} aria-label="Their wins"><span>Them</span></div>
         <div class="row" style="margin-top:8px"><button class="primary" data-act="report" data-series="${ms.seriesId}">Report result</button></div><p class="note">The other team confirms it.</p>`;
-    else if (r.status === "disputed") html += `<div class="banner bad">Disputed (${r.us}-${r.them} for us). An admin will sort it out.</div>`;
+    else if (r.status === "disputed") html += `<div class="banner bad">Disputed (${r.us}-${r.them} for us). An admin will sort it out.${r.note ? `<div class="dnote">Your note: “${esc(r.note)}”</div>` : ""}</div>`;
     else if (r.byUs) html += `<div class="banner info">You reported <b>${r.us}-${r.them}</b>. Waiting for ${esc(ms.opponent)} to confirm.</div><button class="link" data-act="retract" data-series="${ms.seriesId}">Retract report</button>`;
     else html += `<div class="banner warn">${esc(ms.opponent)} reported <b>${r.us}-${r.them}</b> (us–them).</div>
-        <div class="row"><button class="primary" data-act="confirm" data-series="${ms.seriesId}">Confirm</button><button class="danger" data-act="dispute" data-series="${ms.seriesId}">Dispute</button></div>`;
+        <div class="row"><button class="primary" data-act="confirm" data-series="${ms.seriesId}">Confirm</button><button class="danger" data-act="dispute" data-series="${ms.seriesId}">Dispute</button></div>
+        ${DISPUTE.open === ms.seriesId ? `<div class="disputeBox box" style="margin-top:8px"><label for="dNote"><b>What is wrong?</b> <span class="muted">Optional. Tell staff if the score is wrong, or if something went wrong in the game.</span></label>
+          <textarea id="dNote" maxlength="${NOTE_MAX}" placeholder="e.g. We won 3-1, not 1-3 / game 2 disconnected">${esc(DISPUTE.text)}</textarea>
+          <div class="muted"><span id="dCount">${[...DISPUTE.text].length}</span>/${NOTE_MAX}</div>
+          <div class="row" style="margin-top:8px"><button class="danger" data-act="disputeSend" data-series="${ms.seriesId}">Send dispute</button><button data-act="disputeCancel">Cancel</button></div></div>` : ""}`;
     html += `</div>`;
   }
 
@@ -137,6 +141,8 @@ const PTAB_KEY = "rscev_bracket";
 
 // ---------- upcoming events (countdown cards) ----------
 
+const NOTE_MAX = 140; // keep in step with NOTE_MAX in src/series.ts
+const DISPUTE = { open: null, text: "", focus: false }; // the open dispute note box (series id) and its draft, kept across the periodic refresh
 const UP_OPEN = new Set(); // which cards the player has expanded; kept across the periodic refresh
 
 /** "2d 4h", "5h 12m", "12m 30s": time left until an event starts. */
@@ -321,9 +327,15 @@ async function load() {
     if (a === "report") return run(b, `/api/series/${sid}/report`, "POST", { us: Number($("sUs").value), them: Number($("sThem").value) }, "Reported. Waiting for confirmation.");
     if (a === "confirm") return run(b, `/api/series/${sid}/confirm`, "POST", null, "Result confirmed.");
     if (a === "retract") return run(b, `/api/series/${sid}/retract`, "POST", null, "Report retracted.");
-    if (a === "dispute") { if (!confirm("Dispute this result? An admin will review it.")) return; return run(b, `/api/series/${sid}/dispute`, "POST", null, "Disputed. An admin will review."); }
+    if (a === "dispute") { DISPUTE.open = Number(sid); DISPUTE.text = ""; DISPUTE.focus = true; return load(); } // open the note box; nothing is sent yet
+    if (a === "disputeCancel") { DISPUTE.open = null; DISPUTE.text = ""; return load(); }
+    if (a === "disputeSend") { const note = $("dNote").value; DISPUTE.open = null; DISPUTE.text = ""; return run(b, `/api/series/${sid}/dispute`, "POST", { note }, "Disputed. An admin will review."); }
     if (a === "accept" || a === "decline") return run(b, `/api/tournament/invites/${b.dataset.team}/${a}`, "POST", null, a === "accept" ? "Joined team." : "Invite declined.");
   }));
+  if ($("dNote")) {
+    $("dNote").oninput = (e) => { DISPUTE.text = e.target.value; $("dCount").textContent = [...e.target.value].length; };
+    if (DISPUTE.focus) { $("dNote").focus(); DISPUTE.focus = false; }
+  }
   if ($("matePick")) {
     let mates = [];
     picker($("matePick"), c.teamSize - 1, (p) => { mates = p; $("createTeam").disabled = p.length !== c.teamSize - 1; }, DIRECT(c));
