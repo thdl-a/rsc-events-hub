@@ -3,6 +3,7 @@
 // draft tournament from it. The webhook URL is a Cloudflare secret, never stored in the database or the code.
 import { json, readBody } from "./http";
 import { DEFAULT_CONFIG, getTournament, validateConfig } from "./tournament";
+import { batchClearingLobbies } from "./series";
 
 const COLS = `id, title, summary, details, starts_at AS startsAt, signups_open_at AS signupsOpenAt, signup_close_at AS signupCloseAt,
   announcement_url AS announcementUrl, discord_message_id AS discordMessageId, status, pings,
@@ -348,10 +349,9 @@ export async function handleUpcomingAdmin(req: Request, db: D1Database, path: st
     // OR IGNORE: if another request created the tournament first, say so instead of failing.
     // One atomic step: empty the lobbies (a new event's rooms start again at RSC100), then create the tournament.
     // The delete only runs when no tournament exists, so pressing Start while one is running never touches its lobbies.
-    const [, madeR] = await db.batch([
-      db.prepare("DELETE FROM lobbies WHERE NOT EXISTS (SELECT 1 FROM tournament WHERE id = 1)"),
+    const [madeR] = await batchClearingLobbies(db, [
       db.prepare("INSERT OR IGNORE INTO tournament (id, name, status, config) VALUES (1, ?, 'draft', ?)").bind(ev.title, JSON.stringify(v.cfg)),
-    ]);
+    ], " WHERE NOT EXISTS (SELECT 1 FROM tournament WHERE id = 1)");
     if (!madeR.meta.changes) return json({ error: "A tournament already exists. Only one at a time: finish or clear it first." }, 409);
     await db.prepare("UPDATE upcoming_events SET status = 'started', updated_at = datetime('now') WHERE id = ?").bind(id).run();
     const cleared = startPast ? "The start time had passed" : closePast ? "The signups close time had passed" : null;

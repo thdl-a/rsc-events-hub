@@ -1,7 +1,7 @@
 import { subsByTeam } from "./subs";
 import { json, readBody } from "./http";
 import { prepareReview, undoReview } from "./review";
-import { bracketView, ensureLobbies, goLive, readLobbies, resetBracket } from "./series";
+import { batchClearingLobbies, bracketView, ensureLobbies, goLive, readLobbies, resetBracket, teamLobbies } from "./series";
 import { checkTeamName, teamNames } from "./names";
 import { getRatings, loadMms, nameMap, type Rating } from "./sheets";
 import type { GroupSeries } from "./bracket";
@@ -423,10 +423,13 @@ async function buildView(db: D1Database, t: TournamentRow, discordId: string | n
     };
   }));
   const myBracket = bracketList.find((b) => b.id === (me?.bracketId ?? null));
-  if (me && myBracket?.bracket?.mine && t.status === "live") me.series = myBracket.bracket.mine;
-  // My team's open lobbies go in `me`, not in the bracket every viewer's page draws.
-  if (me && t.status === "live") me.lobbies = myBracket?.bracket?.myLobbies ?? [];
-  for (const b of bracketList) if (b.bracket) delete (b.bracket as { myLobbies?: unknown }).myLobbies;
+  // My team's lobbies go only in `me`, which only I receive; the bracket views above never hold them.
+  const mineL = me && t.status === "live" ? teamLobbies(myBracket?.bracket?.series ?? [], myTeamId, lobbyMap) : [];
+  if (me && myBracket?.bracket?.mine && t.status === "live") {
+    const own = mineL.find((l) => l.seriesId === myBracket.bracket!.mine!.seriesId);
+    me.series = { ...myBracket.bracket.mine, lobby: own ? { room: own.room, pass: own.pass } : null };
+  }
+  if (me && t.status === "live") me.lobbies = mineL;
 
   // What blank season / event number will become when this event is saved (shown to staff as a hint).
   let auto: { season: number | null; eventNumber: number | null } | null = null;
@@ -668,8 +671,7 @@ export async function handleTournamentAdmin(req: Request, db: D1Database, path: 
     if (!name) return json({ error: "Name is required." }, 400);
     // Season and event number stay blank = automatic: worked out when the event is saved to history, so they never go stale.
     const cfg = body?.test === true ? { ...DEFAULT_CONFIG, test: true, official: false } : { ...DEFAULT_CONFIG };
-    await db.batch([
-      db.prepare("DELETE FROM lobbies"), // a new event: room numbers start again at RSC100
+    await batchClearingLobbies(db, [ // a new event: room numbers start again at RSC100
       db.prepare("INSERT INTO tournament (id, name, status, config) VALUES (1, ?, 'draft', ?)").bind(name, JSON.stringify(cfg)),
     ]);
     return json({ ok: true });
@@ -742,10 +744,10 @@ export async function handleTournamentAdmin(req: Request, db: D1Database, path: 
       const ev = await archiveTournament(db);
       if (!ev) return json({ error: "Couldn't save this tournament to history." }, 500);
     } else if (t.status !== "draft") return json({ error: "Only drafts and finished tournaments can be cleared." }, 400);
-    await db.batch([
+    await batchClearingLobbies(db, [
       db.prepare("DELETE FROM reports"), db.prepare("DELETE FROM series"),
       db.prepare("DELETE FROM team_members"), db.prepare("DELETE FROM teams"), db.prepare("DELETE FROM team_leaves"), db.prepare("DELETE FROM team_subs"),
-      db.prepare("DELETE FROM signups"), db.prepare("DELETE FROM brackets"), db.prepare("DELETE FROM lobbies"), db.prepare("DELETE FROM tournament WHERE id = 1"),
+      db.prepare("DELETE FROM signups"), db.prepare("DELETE FROM brackets"), db.prepare("DELETE FROM tournament WHERE id = 1"),
       ...(t.config.test ? testCleanup(db) : []),
     ]);
     return json({ ok: true });

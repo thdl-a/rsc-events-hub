@@ -348,12 +348,12 @@ export async function goLive(db: D1Database, t: TournamentRow, formats: Record<s
       x.nextLose == null ? null : x.nextLose + base, x.nextLose == null ? null : x.nextLoseSide ?? null, x.grp ?? null, b.id, x.fixed ? 1 : 0)));
     base += Math.max(...specs.map((x) => x.id));
   }
-  await db.batch(stmts);
+  await batchClearingLobbies(db, stmts); // new series: every old lobby goes, and rooms start again at RSC100
   return null;
 }
 
 export async function resetBracket(db: D1Database) {
-  await db.batch([
+  await batchClearingLobbies(db, [ // the bracket is rebuilt later: old rooms and passwords must not carry over
     db.prepare("DELETE FROM reports"), db.prepare("DELETE FROM series"),
     db.prepare("DELETE FROM team_subs"), // the bracket restarts: rosters keep any sub, but there's no "before the swap" any more
     db.prepare("UPDATE teams SET seed = NULL, grp = NULL, removed_at = NULL"),
@@ -362,6 +362,21 @@ export async function resetBracket(db: D1Database) {
 }
 
 // ---------- lobbies ----------
+
+/**
+ * Run `stmts` as one atomic batch that first empties the lobbies table (`where` narrows the delete), so rooms start again
+ * at RSC100 and no old room or password can be matched to a rebuilt series. Used by go-live, reset to team review,
+ * create, clear and Start event. If the table doesn't exist yet (worker deployed before migration 0022) there are no
+ * lobbies to clear, so the batch runs without the delete instead of failing. Returns the results of `stmts` only.
+ */
+export async function batchClearingLobbies(db: D1Database, stmts: D1PreparedStatement[], where = ""): Promise<D1Result[]> {
+  try { return (await db.batch([db.prepare(`DELETE FROM lobbies${where}`), ...stmts])).slice(1); }
+  catch (e) {
+    if (!/no such table: lobbies/i.test(String((e as Error)?.message ?? e))) throw e;
+    console.error("lobbies table missing: apply migration 0022", e);
+    return db.batch(stmts);
+  }
+}
 
 /** A random 4-digit passcode, 1000-9999. */
 const passcode = () => String(1000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 9000));
@@ -416,11 +431,22 @@ export async function readLobbies(db: D1Database): Promise<Map<number, Lobby>> {
   } catch (e) { console.error("readLobbies failed", e); return new Map(); }
 }
 
+/**
+ * One team's open series that have a lobby, with room and password. For that team only: put the result in what that
+ * team's own player receives (`me`), never in anything shared. Series against a removed team are left out.
+ */
+export function teamLobbies(series: { id: number; status: string; roundName: string; teamA: { id: number; name: string; removed?: boolean } | null; teamB: { id: number; name: string; removed?: boolean } | null }[], myTeam: number | null, lobbies: Map<number, Lobby> | undefined) {
+  if (myTeam === null || !lobbies) return [];
+  return series
+    .filter((x) => x.status === "ready" && (x.teamA?.id === myTeam || x.teamB?.id === myTeam) && !x.teamA?.removed && !x.teamB?.removed && lobbies.has(x.id))
+    .map((x) => ({ seriesId: x.id, roundName: x.roundName, opponent: (x.teamA?.id === myTeam ? x.teamB?.name : x.teamA?.name) ?? "?", ...lobbies.get(x.id)! }));
+}
+
 // ---------- read model ----------
 
 /**
- * `staff` adds each dispute's note and each series' lobby. Both are only ever for staff, plus the teams concerned
- * (the disputing team's own note, and a team's own lobbies in `mine` / `myLobbies` below). Never pass staff for anyone else.
+ * `staff` adds each dispute's note and each series' lobby: only ever pass it for staff. For anyone else the view holds
+ * no lobby at all, so it is safe to send to any viewer; the disputing team's own note is in `mine`.
  */
 export async function bracketView(db: D1Database, bid: number, myTeam: number | null, staff = false, allLobbies?: Map<number, Lobby>) {
   const [sr, tr, rr] = await db.batch([
@@ -453,8 +479,9 @@ export async function bracketView(db: D1Database, bid: number, myTeam: number | 
   // In groups the bracket "seed" slot shows the group letter instead.
   const team = (id: number | null) => (id === null ? null : { id, name: teams.get(id)?.name ?? "?", seed: isGroups ? null : teams.get(id)?.seed ?? null, grp: teams.get(id)?.grp ?? null, ...(teams.get(id)?.removed_at ? { removed: true } : {}) });
 
-  // Lobbies (read once for every bracket by the caller) are used only for staff, or for a viewer whose team is in this bracket.
-  const lobbies = allLobbies && (staff || (myTeam !== null && teams.has(myTeam))) ? allLobbies : new Map<number, Lobby>();
+  // Lobbies (read once for every bracket by the caller) appear in the view for staff only. A team's own lobbies are never
+  // part of the view: the caller adds them for that team with teamLobbies() below.
+  const lobbies = staff && allLobbies ? allLobbies : new Map<number, Lobby>();
   const view = series.map((s) => {
     const r = reports.get(s.id);
     return {
@@ -485,16 +512,11 @@ export async function bracketView(db: D1Database, bid: number, myTeam: number | 
         seriesId: s.id, roundName: s.roundName, bestOf: s.bestOf, fixed: s.fixed,
         adv: s.adv === null ? null : s.adv === side ? "us" : "them",
         opponent: side === "a" ? s.teamB!.name : s.teamA!.name,
-        lobby: s.teamA?.removed || s.teamB?.removed ? null : lobbies.get(s.id) ?? null,
         // The note goes back only to the team that wrote it (the one that did not report), never to the other team.
         report: r ? { status: r.status, byUs: r.reporterTeam === myTeam, us: mineFirst(r.scoreA, r.scoreB)[0], them: mineFirst(r.scoreA, r.scoreB)[1], ...(r.status === "disputed" && r.reporterTeam !== myTeam ? { note: reports.get(s.id)?.dispute_note ?? "" } : {}) } : null,
       };
     }
   }
-  // Every open series of mine with a lobby (groups can have several at once). Only ever my own team's.
-  const myLobbies = myTeam === null ? [] : view
-    .filter((x) => x.status === "ready" && (x.teamA?.id === myTeam || x.teamB?.id === myTeam) && !x.teamA?.removed && !x.teamB?.removed && lobbies.has(x.id))
-    .map((x) => ({ seriesId: x.id, roundName: x.roundName, opponent: (x.teamA?.id === myTeam ? x.teamB?.name : x.teamA?.name) ?? "?", ...lobbies.get(x.id)! }));
   const groups = isGroups
     ? (await groupTables(db, bid)).map((g) => ({ name: g.grp, done: g.done, tie: g.tie, table: g.table.map((r) => ({ ...r, name: teams.get(r.id)?.name ?? "?" })) }))
     : null;
@@ -507,7 +529,7 @@ export async function bracketView(db: D1Database, bid: number, myTeam: number | 
       table: swissOrder(st.ids, st.rec).map((r) => ({ id: r.id, name: teams.get(r.id)?.name ?? "?", w: r.w, l: r.l, gd: r.gd, buch: r.buch, status: r.status })),
     };
   }
-  return { rounds, lowerRounds, double: isDouble, series: view, mine, myLobbies, groups, swiss };
+  return { rounds, lowerRounds, double: isDouble, series: view, mine, groups, swiss };
 }
 
 // ---------- player endpoints ----------

@@ -60,6 +60,7 @@ ok([...new Set(found(r1))].join() === `${s1.lobby.room}/${s1.lobby.pass}`, "…a
 ok(!r1.text.includes(s2.lobby.room) && !r1.text.includes(`"${s2.lobby.pass}"`), "…not even the other semi's room name or passcode as text");
 ok(seriesOf(r1).every((x) => !("lobby" in x)), "the bracket every player sees carries no lobby field at all");
 ok(seriesOf(r1).every((x) => !("myLobbies" in x)) && r1.brackets.every((b) => !b.bracket || !("myLobbies" in b.bracket)), "…and no per-player lobby list inside the bracket");
+ok(r1.brackets.every((b) => !b.bracket?.mine || !("lobby" in b.bracket.mine)) && r1.brackets.some((b) => b.bracket?.mine), "the bracket's own 'my series' part carries no lobby either: it is only in the player's `me`", r1.brackets.map((b) => b.bracket?.mine));
 const r1b = await call(p1b, "GET", "/api/tournament");
 ok(r1b.me?.series?.lobby?.room === s1.lobby.room && r1b.me.series.lobby.pass === s1.lobby.pass, "the other team in the series sees the same lobby", r1b.me?.series?.lobby);
 // a player in the other semi
@@ -181,6 +182,23 @@ const before = lobbyCount();
 const st1 = await call(A, "POST", `/api/admin/upcoming/${up.id}/start`);
 ok(st1.status === 409 && lobbyCount() === before && before > 0, "Start while an event is running is refused and leaves its lobbies alone", [st1.status, before, lobbyCount()]);
 
+// ===== back to team review, then live again: no old lobby survives =====
+const oldRows = sql("SELECT series_id, room, pass FROM lobbies");
+ok(oldRows.length > 0, "(the event has lobbies before the reset)", oldRows.length);
+sql(`UPDATE tournament SET config = json_set(config, '$.test', json('true'))`); // a test event: no name to type
+const back2 = await status("team_review");
+ok(back2.ok && lobbyCount() === 0, "going back to team review deletes every lobby", [back2, lobbyCount()]);
+sql("INSERT INTO lobbies (series_id, team_lo, team_hi, room, pass) VALUES (999999, 1, 2, 777, '1234')"); // something left behind by another path
+const pre2 = await staff();
+const relive = await status("live", { formats: Object.fromEntries(pre2.brackets.map((b) => [b.id, "single"])) });
+ok(relive.ok && lobbyCount() === 0, "going live deletes any lobby still in the table", [relive, lobbyCount()]);
+const v2 = await staff();
+const rooms2 = seriesOf(v2).filter((x) => x.lobby).map((x) => x.lobby.room).sort();
+ok(rooms2.join() === "RSC100,RSC101", "after a reset, rooms start again at RSC100", rooms2);
+const oldKeys = new Set(oldRows.map((r) => `${r.series_id}/${r.room}/${r.pass}`));
+ok(sql("SELECT series_id, room, pass FROM lobbies").every((r) => !oldKeys.has(`${r.series_id}/${r.room}/${r.pass}`)), "no old lobby row (same series, room and password) comes back");
+sql(`UPDATE tournament SET config = json_set(config, '$.test', json('false'))`);
+
 // ===== a new event starts again at RSC100 =====
 sql(`UPDATE tournament SET config = json_set(config, '$.test', json('true'))`); // back to a test event, which can be cleared from any stage
 const del = await call(A, "DELETE", "/api/admin/tournament");
@@ -195,6 +213,33 @@ const st2 = await call(A, "POST", `/api/admin/upcoming/${up.id}/start`);
 ok(st2.ok && lobbyCount() === 0, "starting an upcoming event also clears leftover lobbies", [st2, lobbyCount()]);
 await call(A, "DELETE", "/api/admin/tournament");
 sql(`DELETE FROM upcoming_events WHERE id = ${up.id}`);
+
+// ===== the lobbies table missing (worker deployed before migration 0022) never breaks staff actions =====
+await call(A, "DELETE", "/api/admin/tournament");
+sql("ALTER TABLE lobbies RENAME TO lobbies_gone");
+let nt = await call(A, "POST", "/api/admin/tournament", { name: "No table", test: true });
+ok(nt.ok, "no lobbies table: creating an event works", nt);
+await call(A, "PUT", "/api/admin/tournament", { config: { ...D, teamSize: 3, signupType: "solo" } });
+await status("signups_open");
+await call(A, "POST", "/api/admin/test/players", { count: 12 });
+await status("signups_closed"); await status("team_review");
+const pre3 = await staff();
+nt = await status("live", { formats: Object.fromEntries(pre3.brackets.map((b) => [b.id, "single"])) });
+ok(nt.ok, "…going live works", nt);
+const g3 = await staff();
+ok(g3.status === 200 && seriesOf(g3).some((x) => x.status === "ready") && found(g3).length === 0, "…the bracket loads, without lobbies", g3.status);
+nt = await status("team_review");
+ok(nt.ok, "…going back to team review works", nt);
+nt = await call(A, "DELETE", "/api/admin/tournament");
+ok(nt.ok, "…clearing the event works", nt);
+const up3 = await call(A, "POST", "/api/admin/upcoming", { title: "No table start", summary: "x", details: "", startsAt: at(4, 20), signupsOpenAt: null, signupCloseAt: at(4, 19) });
+nt = await call(A, "POST", `/api/admin/upcoming/${up3.id}/start`);
+ok(nt.ok, "…starting an upcoming event works", nt);
+nt = await call(A, "POST", `/api/admin/upcoming/${up3.id}/start`);
+ok(nt.status === 400 || nt.status === 409, "…and starting it again is still refused", nt.status);
+await call(A, "DELETE", "/api/admin/tournament");
+sql(`DELETE FROM upcoming_events WHERE id = ${up3.id}`);
+sql("ALTER TABLE lobbies_gone RENAME TO lobbies");
 
 // ===== groups: a team with several open series sees each lobby =====
 v = await setup("Lobby groups", 24, "groups");
