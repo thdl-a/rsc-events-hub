@@ -30,6 +30,30 @@ async function api(path, method = "GET", body) {
 }
 
 /**
+ * Links with data-app (the footer's modmail link) open the Discord desktop app when it is installed, and the web page otherwise.
+ * An https://discord.com link would only reach the app if the OS had registered it, which desktop browsers mostly don't.
+ * We try the discord:// address, and if this window never lost focus (nothing took over) open the https link instead.
+ * Phones already hand discord.com links to the app, so they keep the normal link.
+ */
+document.addEventListener("click", (e) => {
+  const a = e.target.closest?.("a[data-app]");
+  if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  if (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) return;
+  e.preventDefault();
+  let left = false;
+  const gone = () => { left = true; };
+  window.addEventListener("blur", gone, { once: true });
+  document.addEventListener("visibilitychange", gone, { once: true });
+  location.href = a.dataset.app;
+  setTimeout(() => {
+    window.removeEventListener("blur", gone); document.removeEventListener("visibilitychange", gone);
+    if (left) return; // the app (or the browser's "Open Discord?" prompt) took over
+    const w = window.open(a.href, "_blank"); // (not "noopener": that always returns null, so a blocked popup couldn't be told apart)
+    if (w) w.opener = null; else location.href = a.href; // popup blocked: use this tab
+  }, 1500);
+});
+
+/**
  * A "Last updated 8:41:05 PM · Refresh" bar above the page, so people don't have to guess whether
  * what they see is current. Call markUpdated() after every successful load.
  */

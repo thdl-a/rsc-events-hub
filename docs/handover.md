@@ -17,7 +17,7 @@ Move the application to a **Discord Team** (Developer Portal, Teams, create a te
 
 ## The "modmail" link in the page footer
 
-The footer on every page links "modmail" to the modmail bot's Discord profile: `https://discord.com/users/<bot user ID>`. It opens the Discord app (or the browser) on the bot, and the player presses Message. To point it at a different bot, replace the ID in the footer of `public/index.html`, `public/admin.html`, `public/stats.html`, `public/demo/index.html` and `public/demo/stats.html`, then deploy. (To get a bot's ID: Discord, Settings, Advanced, Developer Mode on, then right-click the bot and Copy User ID.)
+The footer on every page links "modmail" to the modmail bot's Discord profile: `https://discord.com/users/<bot user ID>`. On a computer a small script in `public/common.js` tries `discord://-/users/<bot user ID>` first (which launches the Discord app) and opens the web link if nothing took over; on a phone the normal link already opens the app. The player then presses Message. To point it at a different bot, replace the ID (in both the `href` and the `data-app`) in the footer of `public/index.html`, `public/admin.html`, `public/stats.html`, `public/demo/index.html` and `public/demo/stats.html`, then deploy. (To get a bot's ID: Discord, Settings, Advanced, Developer Mode on, then right-click the bot and Copy User ID.)
 
 ## Discord announcements (optional)
 

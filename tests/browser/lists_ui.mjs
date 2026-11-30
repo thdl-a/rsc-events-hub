@@ -2,6 +2,7 @@
 // the modmail link, and the Players tab (RSC ID column on the left, one search box for both lists).
 import { execFileSync } from "node:child_process";
 import fs from "node:fs"; import crypto from "node:crypto"; import puppeteer from "puppeteer-core";
+for (const ev of ["uncaughtException", "unhandledRejection"]) process.on(ev, (e) => { console.log("FAIL crashed: " + String(e?.stack ?? e).split("\n").slice(0, 3).join(" | ")); process.exit(1); });
 const [ROOT, STATE, OUT] = process.argv.slice(2); process.chdir(ROOT);
 const B = "http://localhost:8788";
 const sql = (q) => JSON.parse(execFileSync("npx", ["wrangler", "d1", "execute", "events", "--local", "--persist-to", STATE, "--json", "--command", q], { stdio: ["ignore", "pipe", "ignore"] }).toString()).at(-1).results;
@@ -58,6 +59,36 @@ const mainTop = await pg.$eval("main", (e) => e.getBoundingClientRect().top);
 ok(barBox.top < mainTop && barBox.h > 0, "the bar sits above the page content", [barBox, mainTop]);
 const modmail = await pg.$eval("footer a", (a) => ({ href: a.href, text: a.textContent, target: a.target }));
 ok(modmail.href === "https://discord.com/users/1489437974008565840" && modmail.text === "modmail" && modmail.target === "_blank", "footer: modmail links to the bot", modmail);
+ok(await pg.$eval("footer a", (a) => a.dataset.app) === "discord://-/users/1489437974008565840", "footer: the link also carries the discord:// app address");
+// Desktop: nothing takes over, so after a moment the web page opens in a new tab.
+const opened = [];
+br.on("targetcreated", (t) => opened.push(t.url()));
+await pg.click("footer a"); await wait(2200);
+ok(opened.some((u) => u.startsWith("https://discord.com/users/1489437974008565840")) && pg.url().startsWith(B), "no app answers: the web profile opens in a new tab and this page stays", [opened, pg.url()]);
+// Close the tab it opened and come back to this one (a backgrounded page stalls the next click).
+for (const p of await br.pages()) if (/discord\.com/.test(p.url())) await p.close().catch(() => {});
+await pg.bringToFront(); await wait(300);
+// The app took over (this window lost focus): no web tab.
+opened.length = 0;
+await pg.click("footer a"); await wait(300);
+await pg.evaluate(() => window.dispatchEvent(new Event("blur"))); await wait(2200);
+ok(!opened.some((u) => u.includes("discord.com")), "app took over (window blurred): no web tab is opened", opened);
+// Ctrl/Cmd-click keeps the normal link behaviour.
+for (const p of await br.pages()) if (/discord\.com/.test(p.url())) await p.close().catch(() => {});
+await pg.bringToFront(); await wait(300);
+opened.length = 0;
+await pg.keyboard.down("Control"); await pg.click("footer a"); await pg.keyboard.up("Control"); await wait(2200);
+ok(opened.filter((u) => u.includes("discord.com")).length <= 1 && pg.url().startsWith(B), "ctrl-click is left alone", opened);
+for (const p of await br.pages()) if (/discord\.com/.test(p.url())) await p.close().catch(() => {});
+await pg.bringToFront();
+br.removeAllListeners("targetcreated");
+// A phone keeps the plain link (it already opens the app).
+const ph = await br.newPage(); await ph.setUserAgent("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148");
+await ph.setCookie({ name: "session", value: A, domain: "localhost", path: "/" }); await ph.goto(B + "/", { waitUntil: "networkidle0" });
+const intercepted = (page) => page.evaluate(() => { const ev = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }); document.querySelector("footer a").dispatchEvent(ev); return ev.defaultPrevented; });
+ok(await intercepted(ph) === false, "phone: the plain link is left alone (it already opens the app)");
+ok(await intercepted(pg) === true, "desktop: the click is handled by the app-first script");
+await ph.close();
 await pg.screenshot({ path: `${OUT}/lists-home.png`, fullPage: true });
 await pg.close();
 reset();
