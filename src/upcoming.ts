@@ -348,7 +348,10 @@ export async function handleUpcomingAdmin(req: Request, db: D1Database, path: st
     // OR IGNORE: if another request created the tournament first, say so instead of failing.
     const made = await db.prepare("INSERT OR IGNORE INTO tournament (id, name, status, config) VALUES (1, ?, 'draft', ?)").bind(ev.title, JSON.stringify(v.cfg)).run();
     if (!made.meta.changes) return json({ error: "A tournament already exists. Only one at a time: finish or clear it first." }, 409);
-    await db.prepare("UPDATE upcoming_events SET status = 'started', updated_at = datetime('now') WHERE id = ?").bind(id).run();
+    await db.batch([
+      db.prepare("UPDATE upcoming_events SET status = 'started', updated_at = datetime('now') WHERE id = ?").bind(id),
+      db.prepare("DELETE FROM lobbies"), // a new event: room numbers start again at RSC100
+    ]);
     const cleared = startPast ? "The start time had passed" : closePast ? "The signups close time had passed" : null;
     return json({ ok: true, ...(cleared ? { note: `${cleared}, so it wasn't copied. Set new times in Setup before opening signups.` } : {}) });
   }

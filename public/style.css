@@ -289,3 +289,9 @@ header{padding-top:10px;padding-bottom:10px}
 .dnote{margin-top:2px;font-style:italic;overflow-wrap:anywhere}
 .disputeBox textarea{width:100%;box-sizing:border-box;min-height:56px;resize:vertical}
 .disputeBox .count{float:right}
+
+/* In-game lobby (room + passcode): player series card, staff editor and staff Lobbies list */
+.lobby{display:flex;flex-wrap:wrap;gap:6px 18px;margin:0 0 10px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.lobby code,.lobbies code{font-size:1.1em;font-weight:700;user-select:all;letter-spacing:.04em}
+details.lobbies summary{cursor:pointer}
+details.lobbies table{margin-top:8px}

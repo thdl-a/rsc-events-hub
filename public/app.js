@@ -73,6 +73,7 @@ function actionBoxes(t) {
     // Grand final: the upper bracket team starts 1-0, and that free game counts in the score.
     const minUs = ms.adv === "us" ? 1 : 0, minThem = ms.adv === "them" ? 1 : 0;
     html += `<div class="series-card"><h3>Your series · ${esc(ms.roundName)}</h3><p style="margin:0 0 8px">vs <b>${esc(ms.opponent)}</b> <span class="muted">· ${ms.fixed ? (ms.bestOf === 1 ? "1 game" : `${ms.bestOf} games, play them all`) : `Bo${ms.bestOf}, first to ${need}`}</span></p>`;
+    if (ms.lobby) html += lobbyLine(ms.lobby);
     if (ms.adv) html += `<p class="note" style="margin-top:0">${ms.adv === "us" ? "You start 1-0 (upper bracket advantage)." : `${esc(ms.opponent)} starts 1-0 (upper bracket advantage).`} Count that free game in the score you report.</p>`;
     if (!r) html += `<div class="scorebox"><span>Us</span><input id="sUs" type="number" min="${minUs}" max="${max}" ${minUs ? 'value="1"' : ""} aria-label="Our wins"><span class="vs">–</span><input id="sThem" type="number" min="${minThem}" max="${max}" ${minThem ? 'value="1"' : ""} aria-label="Their wins"><span>Them</span></div>
         <div class="row" style="margin-top:8px"><button class="primary" data-act="report" data-series="${ms.seriesId}">Report result</button></div><p class="note">The other team confirms it.</p>`;
@@ -86,6 +87,10 @@ function actionBoxes(t) {
           <div class="row" style="margin-top:8px"><button class="danger" data-act="disputeSend" data-series="${ms.seriesId}">Send dispute</button><button data-act="disputeCancel">Cancel</button></div></div>` : ""}`;
     html += `</div>`;
   }
+
+  // Groups can have several open series at once: list the lobby of each one besides the series shown above.
+  const more = (me.lobbies ?? []).filter((l) => l.seriesId !== me.series?.seriesId);
+  if (more.length) html += `<div class="box"><h3>Your other open series</h3>${more.map((l) => `<p style="margin:0 0 4px"><b>${esc(l.roundName)}</b> vs ${esc(l.opponent)}</p>${lobbyLine(l)}`).join("")}</div>`;
 
   for (const inv of me.invites ?? [])
     html += `<div class="box"><h3>📨 Team invite</h3><p style="margin:0 0 8px"><b>${esc(inv.teamName)}</b> <span class="muted">· ${inv.members.map(esc).join(", ")}</span></p>
@@ -141,6 +146,8 @@ const PTAB_KEY = "rscev_bracket";
 
 // ---------- upcoming events (countdown cards) ----------
 
+/** The in-game lobby for a series: only ever sent to staff and the two teams playing it. */
+const lobbyLine = (l) => `<div class="lobby"><span>Lobby <code>${esc(l.room)}</code></span><span>Password <code>${esc(l.pass)}</code></span></div>`;
 const NOTE_MAX = 140; // keep in step with NOTE_MAX in src/series.ts
 const DISPUTE = { open: null, text: "", focus: false }; // the open dispute note box (series id) and its draft, kept across the periodic refresh
 const UP_OPEN = new Set(); // which cards the player has expanded; kept across the periodic refresh

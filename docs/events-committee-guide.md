@@ -214,6 +214,8 @@ In solo 1v1 events seeds follow tier. In team events seeds are random.
 2. The other team confirms it. The result then counts and the winner advances.
 3. If they disagree, the other team presses **Dispute**. They can add a short note (up to 140 characters) saying what is wrong: a wrongly reported score, or something that went wrong in the game. The series is then marked disputed.
 
+**Lobbies.** As soon as a series has both its teams, the site gives it an in-game lobby: a room name (RSC100, RSC101, … counting up through the event, starting again at RSC100 for the next one) and a 4-digit password. The players in that series see it on their series card, and only they do. A team with several open group games sees one for each. Staff see every lobby: under **Lobbies** on the Run tab (click to open the list), and at the top of a series' editor. If a series is cleared and replayed by the same two teams, it keeps its lobby. If a changed result puts different teams into a series, that pairing gets a new lobby.
+
 **Finding a dispute.** A red box on the Run tab lists every disputed series: the two teams, the round, the bracket and the player's note. Click a series in the list and the page switches to that bracket, highlights the series and opens its editor, which says which team disputed and shows their note. Players on the other team never see the note.
 
 **When you need to step in.**

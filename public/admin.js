@@ -56,6 +56,7 @@ function peopleTable(arr, removable, bracketCol = null) {
 const BTAB_KEY = "rscev_admin_bracket";
 /** A series to open once the page has drawn (set when a dispute link is clicked, so it works across bracket tabs). */
 let JUMP_SERIES = null;
+let LOBBY_OPEN = false; // the Lobbies list stays open (or closed) across the periodic refresh
 function openJump() {
   const el = document.querySelector(`[data-series="${JUMP_SERIES}"]`);
   JUMP_SERIES = null;
@@ -109,6 +110,12 @@ function runTab(t) {
   const allSeries = B.flatMap((b) => b.bracket?.series ?? []);
   const disputed = B.flatMap((b) => (b.bracket?.series ?? []).filter((x) => x.report?.status === "disputed").map((x) => ({ x, b })));
   const disputes = disputed.length;
+  // Lobbies of the series being played now, for answering "what's our lobby?" (staff only: the server sends lobbies to no one else).
+  const openLobbies = B.filter((b) => !curB || b.id === curB.id).flatMap((b) => (b.bracket?.series ?? []).filter((x) => x.status === "ready" && x.lobby).map((x) => ({ x, b })));
+  const lobbyBox = live && openLobbies.length ? `<details class="box lobbies"${LOBBY_OPEN ? " open" : ""}><summary><b>Lobbies</b> <span class="count">(${openLobbies.length} open series${curB && multi ? ` · ${esc(curB.name)}` : ""})</span></summary>
+    <div class="scroll"><table><thead><tr><th>Series</th><th>Round</th>${multi && !curB ? "<th>Bracket</th>" : ""}<th>Lobby</th><th>Password</th></tr></thead><tbody>
+    ${openLobbies.map(({ x, b }) => `<tr><td>${esc(x.teamA?.name ?? "?")} vs ${esc(x.teamB?.name ?? "?")}</td><td>${esc(x.roundName)}</td>${multi && !curB ? `<td>${esc(b.name)}</td>` : ""}<td><code>${esc(x.lobby.room)}</code></td><td><code>${esc(x.lobby.pass)}</code></td></tr>`).join("")}
+    </tbody></table></div></details>` : "";
   // Where each dispute is: teams, round, bracket, and the player's note. Clicking opens that series (switching bracket first if needed).
   const disputeList = disputes ? `<div class="banner bad"><b>⚠ ${disputes} disputed series.</b> Click one to open it and set the result.
     <ul class="disputes">${disputed.map(({ x, b }) => `<li><button class="link" data-jump="${x.id}" data-jb="${b.id}">${esc(x.teamA?.name ?? "?")} vs ${esc(x.teamB?.name ?? "?")}</button> <span class="muted">· ${esc(x.roundName)}${multi ? ` · ${esc(b.name)}` : ""}</span>${x.report.note ? `<div class="dnote">“${esc(x.report.note)}”</div>` : ""}</li>`).join("")}</ul></div>` : "";
@@ -187,10 +194,10 @@ function runTab(t) {
   </div>
   ${bracketsPanel}
   ${(review || live) && multi ? tabsBar(B, cur, true) : ""}
-  ${cur === "all" ? `${disputeList}${overview}` : ""}
+  ${cur === "all" ? `${disputeList}${overview}${lobbyBox}` : ""}
   ${showBracket ? `<div class="box"><h3>${multi ? esc(curB.name) : "Bracket"} <span class="count">· ${esc(FORMAT_LABEL[curB.format] ?? "")}</span></h3>
     ${disputes ? disputeList : pending ? `<div class="banner info">${pending} result(s) waiting for the other team to confirm.</div>` : `<p class="note" style="margin-top:0">Click a series to set a result, forfeit, or clear it.</p>`}
-    ${renderBracket(curB.bracket, { admin: true })}<div id="seriesEdit"></div></div>` : ""}
+    ${renderBracket(curB.bracket, { admin: true })}<div id="seriesEdit"></div></div>${lobbyBox}` : ""}
 
   ${teams.length ? `<div class="box"><h3>Teams${curB && multi ? ` · ${esc(curB.name)}` : ""} <span class="count">(${teams.length})</span></h3>${teamsTable({ ...t, teams, bracket: curB?.bracket ?? null }, multi && !curB ? bname : null)}
     ${review ? `<div class="grid2" style="margin-top:12px">
@@ -640,7 +647,7 @@ async function load() {
       const dis = sr.report?.status === "disputed";
       const disBy = dis ? (sr.report.reporterTeam === sr.teamA?.id ? sr.teamB : sr.teamA) : null; // the team that did not report is the one that disputed
       const rep = sr.report ? `<div class="banner ${dis ? "bad" : "info"}">${dis ? "⚠ Disputed" : "Pending"} report: ${esc(sr.teamA.name)} ${sr.report.scoreA} – ${sr.report.scoreB} ${esc(sr.teamB.name)}${dis ? `<div class="dnote">${disBy ? `${esc(disBy.name)} disputed` : "Disputed"}${sr.report.note ? `: “${esc(sr.report.note)}”` : ", with no note."}</div>` : ""}</div>` : "";
-      $("seriesEdit").innerHTML = `<div class="series-card" style="margin-top:12px"><h3>${esc(sr.roundName)}${(t.brackets ?? []).length > 1 ? ` · ${esc((t.brackets ?? []).find((b) => (b.bracket?.series ?? []).some((z) => z.id === sr.id))?.name ?? "")}` : ""} · ${seriesLen(sr)}</h3>${rep}
+      $("seriesEdit").innerHTML = `<div class="series-card" style="margin-top:12px"><h3>${esc(sr.roundName)}${(t.brackets ?? []).length > 1 ? ` · ${esc((t.brackets ?? []).find((b) => (b.bracket?.series ?? []).some((z) => z.id === sr.id))?.name ?? "")}` : ""} · ${seriesLen(sr)}</h3>${sr.lobby ? `<div class="lobby"><span>Lobby <code>${esc(sr.lobby.room)}</code></span><span>Password <code>${esc(sr.lobby.pass)}</code></span></div>` : ""}${rep}
         <div class="scorebox"><span class="nm">${esc(sr.teamA.name)}</span><input id="eA" type="number" min="${sr.adv ? 1 : 0}" value="${sr.scoreA ?? (sr.adv ? 1 : "")}" aria-label="${esc(sr.teamA.name)} wins"><span class="vs">–</span><input id="eB" type="number" min="0" value="${sr.scoreB ?? ""}" aria-label="${esc(sr.teamB.name)} wins"><span class="nm">${esc(sr.teamB.name)}</span></div>
         <div class="row" style="margin-top:8px"><button class="primary" id="eSave">Set result</button><button id="eFfA">${esc(sr.teamA.name)} forfeits</button><button id="eFfB">${esc(sr.teamB.name)} forfeits</button><button class="danger" id="eClear">Clear result</button></div>
         ${sr.adv ? `<p class="note">${esc(sr.teamA.name)} (upper bracket) starts 1-0: include that free game, so their score is at least 1.</p>` : ""}
@@ -666,6 +673,7 @@ async function load() {
   });
 
   if (JUMP_SERIES !== null) openJump();
+  document.querySelector("details.lobbies")?.addEventListener("toggle", (e) => { LOBBY_OPEN = e.target.open; });
 
   // ---- Setup ----
   // Event date & start time drive the signups close time (30 minutes before), unless it was edited by hand this session.

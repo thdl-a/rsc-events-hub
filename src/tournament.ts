@@ -1,7 +1,7 @@
 import { subsByTeam } from "./subs";
 import { json, readBody } from "./http";
 import { prepareReview, undoReview } from "./review";
-import { bracketView, goLive, resetBracket } from "./series";
+import { bracketView, ensureLobbies, goLive, resetBracket } from "./series";
 import { checkTeamName, teamNames } from "./names";
 import { getRatings, loadMms, nameMap, type Rating } from "./sheets";
 import type { GroupSeries } from "./bracket";
@@ -410,6 +410,7 @@ async function buildView(db: D1Database, t: TournamentRow, discordId: string | n
 
   const myTeamId = (me?.teamId as number | null | undefined) ?? null;
   const showBrackets = ["live", "complete", "exported"].includes(t.status);
+  if (t.status === "live") await ensureLobbies(db); // a matchup decided since the last read gets its lobby now
   const bracketList = await Promise.all(brackets.map(async (b) => {
     const bt = teams.filter((x) => x.bracketId === b.id);
     return {
@@ -419,6 +420,9 @@ async function buildView(db: D1Database, t: TournamentRow, discordId: string | n
   }));
   const myBracket = bracketList.find((b) => b.id === (me?.bracketId ?? null));
   if (me && myBracket?.bracket?.mine && t.status === "live") me.series = myBracket.bracket.mine;
+  // My team's open lobbies go in `me`, not in the bracket every viewer's page draws.
+  if (me && t.status === "live") me.lobbies = myBracket?.bracket?.myLobbies ?? [];
+  for (const b of bracketList) if (b.bracket) delete (b.bracket as { myLobbies?: unknown }).myLobbies;
 
   // What blank season / event number will become when this event is saved (shown to staff as a hint).
   let auto: { season: number | null; eventNumber: number | null } | null = null;
@@ -660,7 +664,10 @@ export async function handleTournamentAdmin(req: Request, db: D1Database, path: 
     if (!name) return json({ error: "Name is required." }, 400);
     // Season and event number stay blank = automatic: worked out when the event is saved to history, so they never go stale.
     const cfg = body?.test === true ? { ...DEFAULT_CONFIG, test: true, official: false } : { ...DEFAULT_CONFIG };
-    await db.prepare("INSERT INTO tournament (id, name, status, config) VALUES (1, ?, 'draft', ?)").bind(name, JSON.stringify(cfg)).run();
+    await db.batch([
+      db.prepare("DELETE FROM lobbies"), // a new event: room numbers start again at RSC100
+      db.prepare("INSERT INTO tournament (id, name, status, config) VALUES (1, ?, 'draft', ?)").bind(name, JSON.stringify(cfg)),
+    ]);
     return json({ ok: true });
   }
 
@@ -734,7 +741,7 @@ export async function handleTournamentAdmin(req: Request, db: D1Database, path: 
     await db.batch([
       db.prepare("DELETE FROM reports"), db.prepare("DELETE FROM series"),
       db.prepare("DELETE FROM team_members"), db.prepare("DELETE FROM teams"), db.prepare("DELETE FROM team_leaves"), db.prepare("DELETE FROM team_subs"),
-      db.prepare("DELETE FROM signups"), db.prepare("DELETE FROM brackets"), db.prepare("DELETE FROM tournament WHERE id = 1"),
+      db.prepare("DELETE FROM signups"), db.prepare("DELETE FROM brackets"), db.prepare("DELETE FROM lobbies"), db.prepare("DELETE FROM tournament WHERE id = 1"),
       ...(t.config.test ? testCleanup(db) : []),
     ]);
     return json({ ok: true });

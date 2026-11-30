@@ -33,7 +33,7 @@ seed() {
 }
 
 reset() {
-  d1 "DELETE FROM reports; DELETE FROM series; DELETE FROM team_members; DELETE FROM teams; DELETE FROM brackets; DELETE FROM signups; DELETE FROM team_leaves; DELETE FROM team_subs; DELETE FROM test_players; DELETE FROM tournament; DELETE FROM upcoming_events; UPDATE settings SET announce_role_id = NULL, announce_roles = '[]', announce_everyone_ok = 0; DELETE FROM links WHERE discord_id != '998000000000000001'; DELETE FROM admins WHERE discord_id != '998000000000000001'; UPDATE settings SET maintenance_on = 0, maintenance_message = NULL, discord_guild_id = NULL, discord_guild_pending = NULL, discord_guild_pending_by = NULL;" >/dev/null
+  d1 "DELETE FROM reports; DELETE FROM series; DELETE FROM lobbies; DELETE FROM team_members; DELETE FROM teams; DELETE FROM brackets; DELETE FROM signups; DELETE FROM team_leaves; DELETE FROM team_subs; DELETE FROM test_players; DELETE FROM tournament; DELETE FROM upcoming_events; UPDATE settings SET announce_role_id = NULL, announce_roles = '[]', announce_everyone_ok = 0; DELETE FROM links WHERE discord_id != '998000000000000001'; DELETE FROM admins WHERE discord_id != '998000000000000001'; UPDATE settings SET maintenance_on = 0, maintenance_message = NULL, discord_guild_id = NULL, discord_guild_pending = NULL, discord_guild_pending_by = NULL;" >/dev/null
 }
 
 PASS=0; FAILED=()

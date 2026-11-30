@@ -361,9 +361,41 @@ export async function resetBracket(db: D1Database) {
   ]);
 }
 
+// ---------- lobbies ----------
+
+/** A random 4-digit passcode, 1000-9999. */
+const passcode = () => String(1000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 9000));
+export interface Lobby { room: string; pass: string }
+
+/**
+ * Give every series whose two teams are known a lobby (room RSC100, RSC101, … in bracket order, and a random passcode).
+ * Called whenever a live bracket is read, so a lobby appears as soon as a matchup is decided, whatever decided it.
+ * Each insert takes the next room number inside the statement itself, and rooms are UNIQUE, so two readers at once
+ * can't hand out the same room; anything a race skips is picked up by the next read.
+ */
+export async function ensureLobbies(db: D1Database) {
+  const { results } = await db.prepare(`SELECT s.id, MIN(s.team_a, s.team_b) AS lo, MAX(s.team_a, s.team_b) AS hi FROM series s
+    WHERE s.team_a IS NOT NULL AND s.team_b IS NOT NULL AND s.status != 'bye'
+      AND NOT EXISTS (SELECT 1 FROM lobbies l WHERE l.series_id = s.id AND l.team_lo = MIN(s.team_a, s.team_b) AND l.team_hi = MAX(s.team_a, s.team_b))
+    ORDER BY s.bracket_id, s.round, s.bracket, s.slot, s.id`).all<{ id: number; lo: number; hi: number }>();
+  if (!results.length) return;
+  await db.batch(results.map((r) => db.prepare("INSERT OR IGNORE INTO lobbies (series_id, team_lo, team_hi, room, pass) VALUES (?, ?, ?, (SELECT COALESCE(MAX(room), 99) + 1 FROM lobbies), ?)")
+    .bind(r.id, r.lo, r.hi, passcode())));
+}
+
+/** Lobbies of one bracket's series, by series id (only the one for the series' current pair of teams). */
+async function lobbiesOf(db: D1Database, bid: number) {
+  const { results } = await db.prepare(`SELECT l.series_id, l.room, l.pass FROM lobbies l JOIN series s ON s.id = l.series_id
+    WHERE s.bracket_id = ? AND l.team_lo = MIN(s.team_a, s.team_b) AND l.team_hi = MAX(s.team_a, s.team_b)`).bind(bid).all<{ series_id: number; room: number; pass: string }>();
+  return new Map(results.map((r) => [r.series_id, { room: `RSC${r.room}`, pass: r.pass } as Lobby]));
+}
+
 // ---------- read model ----------
 
-/** `staff` adds each dispute's note to the report. The note is only ever for staff and the disputing team (see `mine` below). */
+/**
+ * `staff` adds each dispute's note and each series' lobby. Both are only ever for staff, plus the teams concerned
+ * (the disputing team's own note, and a team's own lobbies in `mine` / `myLobbies` below). Never pass staff for anyone else.
+ */
 export async function bracketView(db: D1Database, bid: number, myTeam: number | null, staff = false) {
   const [sr, tr, rr] = await db.batch([
     db.prepare("SELECT * FROM series WHERE bracket_id = ? ORDER BY bracket, round, slot").bind(bid),
@@ -395,6 +427,7 @@ export async function bracketView(db: D1Database, bid: number, myTeam: number | 
   // In groups the bracket "seed" slot shows the group letter instead.
   const team = (id: number | null) => (id === null ? null : { id, name: teams.get(id)?.name ?? "?", seed: isGroups ? null : teams.get(id)?.seed ?? null, grp: teams.get(id)?.grp ?? null, ...(teams.get(id)?.removed_at ? { removed: true } : {}) });
 
+  const lobbies = staff || myTeam !== null ? await lobbiesOf(db, bid) : new Map<number, Lobby>();
   const view = series.map((s) => {
     const r = reports.get(s.id);
     return {
@@ -407,6 +440,7 @@ export async function bracketView(db: D1Database, bid: number, myTeam: number | 
       bestOf: s.best_of, status: s.status, teamA: team(s.team_a), teamB: team(s.team_b),
       scoreA: s.score_a, scoreB: s.score_b, winner: s.winner, forfeit: s.forfeit,
       report: r ? { status: r.status, scoreA: r.score_a, scoreB: r.score_b, reporterTeam: r.reporter_team, ...(staff && r.status === "disputed" ? { note: r.dispute_note ?? "" } : {}) } : null,
+      ...(staff ? { lobby: lobbies.get(s.id) ?? null } : {}),
     };
   });
 
@@ -424,11 +458,16 @@ export async function bracketView(db: D1Database, bid: number, myTeam: number | 
         seriesId: s.id, roundName: s.roundName, bestOf: s.bestOf, fixed: s.fixed,
         adv: s.adv === null ? null : s.adv === side ? "us" : "them",
         opponent: side === "a" ? s.teamB!.name : s.teamA!.name,
+        lobby: lobbies.get(s.id) ?? null,
         // The note goes back only to the team that wrote it (the one that did not report), never to the other team.
         report: r ? { status: r.status, byUs: r.reporterTeam === myTeam, us: mineFirst(r.scoreA, r.scoreB)[0], them: mineFirst(r.scoreA, r.scoreB)[1], ...(r.status === "disputed" && r.reporterTeam !== myTeam ? { note: reports.get(s.id)?.dispute_note ?? "" } : {}) } : null,
       };
     }
   }
+  // Every open series of mine with a lobby (groups can have several at once). Only ever my own team's.
+  const myLobbies = myTeam === null ? [] : view
+    .filter((x) => x.status === "ready" && (x.teamA?.id === myTeam || x.teamB?.id === myTeam) && lobbies.has(x.id))
+    .map((x) => ({ seriesId: x.id, roundName: x.roundName, opponent: (x.teamA?.id === myTeam ? x.teamB?.name : x.teamA?.name) ?? "?", ...lobbies.get(x.id)! }));
   const groups = isGroups
     ? (await groupTables(db, bid)).map((g) => ({ name: g.grp, done: g.done, tie: g.tie, table: g.table.map((r) => ({ ...r, name: teams.get(r.id)?.name ?? "?" })) }))
     : null;
@@ -441,7 +480,7 @@ export async function bracketView(db: D1Database, bid: number, myTeam: number | 
       table: swissOrder(st.ids, st.rec).map((r) => ({ id: r.id, name: teams.get(r.id)?.name ?? "?", w: r.w, l: r.l, gd: r.gd, buch: r.buch, status: r.status })),
     };
   }
-  return { rounds, lowerRounds, double: isDouble, series: view, mine, groups, swiss };
+  return { rounds, lowerRounds, double: isDouble, series: view, mine, myLobbies, groups, swiss };
 }
 
 // ---------- player endpoints ----------

@@ -4,6 +4,9 @@
 
 First release candidate.
 
+### Lobbies
+- Each series gets an in-game lobby once both teams are known: room RSC100, RSC101, … (restarting each event) and a random 4-digit password. Only the two teams and staff ever receive it; it is not in the bracket, stats, archive or demo. A replayed series keeps its lobby. Staff see all open lobbies in a list on the Run tab and in the series editor. Migration `0022_lobbies.sql` adds the table (additive).
+
 ### Disputes
 - The dispute banner now lists each disputed series (teams, round, bracket) and jumps to it, switching bracket if needed; the series editor shows which team disputed.
 - A player disputing a result can add a note of up to 140 characters (wrong score or in-game issue). Staff and the disputing team see it; the other team and other players never do. Migration `0021_dispute_note.sql` adds the column (additive).
