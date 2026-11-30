@@ -35,6 +35,7 @@ sql("INSERT OR IGNORE INTO admins (discord_id, label, role) VALUES ('99800000000
 const clean = () => sql("DELETE FROM upcoming_events; DELETE FROM tournament; UPDATE settings SET announce_role_id = NULL, announce_roles = '[]', announce_everyone_ok = 0");
 clean();
 const ROLE = "123456789012345678";
+const PING = { pings: [ROLE] }; // what the page sends: the roles ticked on the card
 const ev = (o = {}) => ({ title: "Friday Cup", summary: "A 3v3 single elimination.", details: "Bring your best team.", startsAt: at(3, 20), signupsOpenAt: at(1, 18), signupCloseAt: at(3, 19), ...o });
 
 // ===== permissions =====
@@ -79,7 +80,7 @@ ok(t.ok && last()?.method === "POST" && /ignore/.test(last().body.content) && la
 
 seen.length = 0;
 const e1 = c1.id;
-const an = await call(MEMBER, "POST", `/api/admin/upcoming/${e1}/announce`);
+const an = await call(MEMBER, "POST", `/api/admin/upcoming/${e1}/announce`, PING);
 const p1 = last();
 ok(an.ok && an.posted && p1.method === "POST" && p1.url.includes("wait=true"), "announce: POSTs to the webhook", [an, p1]);
 ok(p1.body.content.startsWith(`<@&${ROLE}>`) && p1.body.content.includes("Friday Cup"), "announce: pings the configured role", p1.body.content);
@@ -92,15 +93,15 @@ seen.length = 0;
 const ed = await call(MEMBER, "PUT", `/api/admin/upcoming/${e1}`, ev({ title: "Friday Cup II" }));
 ok(ed.ok && ed.discord?.ok && last().method === "PATCH" && last().url.includes("/messages/556") && last().body.embeds[0].title === "Friday Cup II", "editing an announced event updates the Discord post", [ed, last()]);
 seen.length = 0;
-const an2 = await call(MEMBER, "POST", `/api/admin/upcoming/${e1}/announce`);
+const an2 = await call(MEMBER, "POST", `/api/admin/upcoming/${e1}/announce`, PING);
 ok(an2.ok && an2.updated && last().method === "PATCH", "announcing again edits instead of reposting", an2);
 
 mode = "gone"; seen.length = 0;
-const an3 = await call(MEMBER, "POST", `/api/admin/upcoming/${e1}/announce`);
+const an3 = await call(MEMBER, "POST", `/api/admin/upcoming/${e1}/announce`, PING);
 ok(an3.ok && an3.posted && seen.map((s) => s.method).join() === "PATCH,POST", "post deleted in Discord: a fresh one is posted", [an3, seen.map((s) => s.method)]);
 ok(sql(`SELECT discord_message_id m FROM upcoming_events WHERE id = ${e1}`)[0].m === "557", "new message ID stored");
 mode = "fail";
-const an4 = await call(HEAD, "POST", `/api/admin/upcoming/${c2.id}/announce`);
+const an4 = await call(HEAD, "POST", `/api/admin/upcoming/${c2.id}/announce`, PING);
 ok(an4.status === 502 && /Discord/.test(an4.error) && sql(`SELECT discord_message_id m FROM upcoming_events WHERE id = ${c2.id}`)[0].m === null, "Discord failure: clear error, nothing marked announced", an4);
 const ed2 = await call(MEMBER, "PUT", `/api/admin/upcoming/${e1}`, ev({ title: "Friday Cup III" }));
 ok(ed2.ok && ed2.discord?.ok === false && sql(`SELECT title t FROM upcoming_events WHERE id = ${e1}`)[0].t === "Friday Cup III", "Discord failure on edit: the edit is still saved, the problem is reported", ed2);
@@ -115,24 +116,24 @@ mode = "ok";
 const big = await call(MEMBER, "POST", "/api/admin/upcoming", ev({ title: "T".repeat(100), summary: "s".repeat(200), details: "d".repeat(1500), startsAt: at(7, 20), signupsOpenAt: at(2, 18), signupCloseAt: at(7, 19) }));
 adm = await call(MEMBER, "GET", "/api/admin/upcoming");
 const bigText = adm.events.find((e) => e.id === big.id).discordBody;
-ok(bigText.length <= 2000 - 125 && !bigText.includes("<@&") && bigText.includes("Sign up here: ") && bigText.includes("…"), `max-length event: copy text is ${bigText.length} characters, room left for 5 role pings (limit 2000), details trimmed`, bigText.length);
+ok((`<@&${ROLE}>\n` + bigText).length <= 2000 && !bigText.includes("<@&") && bigText.includes("Sign up here: ") && bigText.includes("…"), `max-length event: copy text is ${bigText.length} characters, room left for the role ping (limit 2000), details trimmed`, bigText.length);
 await call(MEMBER, "DELETE", `/api/admin/upcoming/${big.id}`);
 // two people announcing at once: only one post goes out
 const c3 = await call(HEAD, "POST", "/api/admin/upcoming", ev({ title: "Race Cup", startsAt: at(6, 20), signupsOpenAt: null, signupCloseAt: at(6, 19) }));
 seen.length = 0;
-const [r1, r2] = await Promise.all([call(MEMBER, "POST", `/api/admin/upcoming/${c3.id}/announce`), call(HEAD, "POST", `/api/admin/upcoming/${c3.id}/announce`)]);
+const [r1, r2] = await Promise.all([call(MEMBER, "POST", `/api/admin/upcoming/${c3.id}/announce`, PING), call(HEAD, "POST", `/api/admin/upcoming/${c3.id}/announce`, PING)]);
 const stored = sql(`SELECT discord_message_id m FROM upcoming_events WHERE id = ${c3.id}`)[0].m;
 ok(seen.filter((x) => x.method === "POST").length === 1 && (r1.ok || r2.ok) && stored && stored !== "pending", "simultaneous announce: one Discord post, id stored", [r1, r2, stored, seen.map((x) => x.method)]);
 // a claim left behind by a crashed request: fresh = refuse, stale = retaken; never shown as announced
 sql(`UPDATE upcoming_events SET discord_message_id = 'pending', updated_at = datetime('now') WHERE id = ${c3.id}`);
-ok((await call(MEMBER, "POST", `/api/admin/upcoming/${c3.id}/announce`)).status === 409, "a fresh claim blocks a second announce (409)");
+ok((await call(MEMBER, "POST", `/api/admin/upcoming/${c3.id}/announce`, PING)).status === 409, "a fresh claim blocks a second announce (409)");
 sql(`UPDATE upcoming_events SET updated_at = datetime('now', '-5 minutes') WHERE id = ${c3.id}`);
 adm = await call(MEMBER, "GET", "/api/admin/upcoming");
 ok(adm.events.find((e) => e.id === c3.id).announced === false, "a pending claim isn't shown as announced");
 seen.length = 0;
-const st0 = await call(MEMBER, "POST", `/api/admin/upcoming/${c3.id}/announce`);
+const st0 = await call(MEMBER, "POST", `/api/admin/upcoming/${c3.id}/announce`, PING);
 ok(st0.status === 409 && st0.stale === true && seen.length === 0, "an unfinished earlier attempt: asks the host to check the channel instead of posting again", st0);
-const re = await call(MEMBER, "POST", `/api/admin/upcoming/${c3.id}/announce?retry=1`);
+const re = await call(MEMBER, "POST", `/api/admin/upcoming/${c3.id}/announce?retry=1`, PING);
 ok(re.ok && re.posted && seen.filter((x) => x.method === "POST").length === 1, "after checking (retry), it posts", re);
 await call(MEMBER, "DELETE", `/api/admin/upcoming/${c3.id}`);
 
@@ -144,7 +145,7 @@ ok((await call(MEMBER, "POST", `/api/admin/upcoming/${c2.id}/start`)).status ===
 ok((await call(MEMBER, "POST", `/api/admin/upcoming/${e1}/start`)).status === 409, "start: refused while a tournament exists");
 ok((await call(PLAYER, "GET", "/api/upcoming")).events.map((e) => e.title).join() === "Friday Cup IV", "started event leaves the public list");
 ok((await call(MEMBER, "PUT", `/api/admin/upcoming/${c2.id}`, ev())).status === 400, "a started event can't be edited");
-ok((await call(MEMBER, "POST", `/api/admin/upcoming/${c2.id}/announce`)).status === 400, "a started event can't be announced");
+ok((await call(MEMBER, "POST", `/api/admin/upcoming/${c2.id}/announce`, PING)).status === 400, "a started event can't be announced");
 
 // ===== delete =====
 seen.length = 0;
@@ -181,7 +182,7 @@ const msgOf = (id) => sql(`SELECT discord_message_id m FROM upcoming_events WHER
 // 2. delete removes the Discord post first; if Discord fails, nothing is deleted unless forced
 {
   const id = await mk({ title: "Delete order" });
-  await call(MEMBER, "POST", `/api/admin/upcoming/${id}/announce`);
+  await call(MEMBER, "POST", `/api/admin/upcoming/${id}/announce`, PING);
   const mid = msgOf(id);
   mode = "fail"; seen.length = 0;
   const d1 = await call(MEMBER, "DELETE", `/api/admin/upcoming/${id}`);
@@ -194,13 +195,13 @@ const msgOf = (id) => sql(`SELECT discord_message_id m FROM upcoming_events WHER
 {
   const id = await mk({ title: "No id" });
   mode = "noid"; seen.length = 0;
-  const a1 = await call(MEMBER, "POST", `/api/admin/upcoming/${id}/announce`);
+  const a1 = await call(MEMBER, "POST", `/api/admin/upcoming/${id}/announce`, PING);
   mode = "ok";
   ok(a1.ok && a1.posted && /id/.test(a1.warning ?? "") && msgOf(id) === "unknown", "no id from Discord: posted, with a warning", a1);
   const row = (await call(MEMBER, "GET", "/api/admin/upcoming")).events.find((e) => e.id === id);
   ok(row.announced === true, "no id from Discord: still shown as announced");
   seen.length = 0;
-  const a2 = await call(MEMBER, "POST", `/api/admin/upcoming/${id}/announce`);
+  const a2 = await call(MEMBER, "POST", `/api/admin/upcoming/${id}/announce`, PING);
   ok(a2.status === 409 && seen.length === 0, "no id from Discord: announcing again is refused (no second ping)", a2);
   const e2 = await call(MEMBER, "PUT", `/api/admin/upcoming/${id}`, ev({ title: "No id 2", signupsOpenAt: null }));
   ok(e2.ok && e2.discord?.ok === false && /by hand/.test(e2.discord.error), "no id from Discord: edits save and say to fix the post by hand", e2);
@@ -222,7 +223,7 @@ const msgOf = (id) => sql(`SELECT discord_message_id m FROM upcoming_events WHER
   const ed = await call(MEMBER, "PUT", `/api/admin/upcoming/${id}`, ev({ title: "Late start again", signupsOpenAt: null }));
   ok(ed.ok, "back to upcoming: it can be edited again", ed);
   // a started event can be deleted, and its Discord post is left alone
-  await call(MEMBER, "POST", `/api/admin/upcoming/${id}/announce`);
+  await call(MEMBER, "POST", `/api/admin/upcoming/${id}/announce`, PING);
   await call(MEMBER, "POST", `/api/admin/upcoming/${id}/start`);
   seen.length = 0;
   const d = await call(MEMBER, "DELETE", `/api/admin/upcoming/${id}`);
@@ -244,11 +245,11 @@ const msgOf = (id) => sql(`SELECT discord_message_id m FROM upcoming_events WHER
   ok(sql("SELECT announce_role_id r FROM settings WHERE id = 1")[0].r === ROLE, "roles: the first role mirrors announce_role_id (rollback-safe)");
 
   const id = await mk({ title: "Roles test" });
-  // default (no choice sent) pings every configured role, never @everyone
+  // every role ticked
   seen.length = 0;
-  const a = await call(MEMBER, "POST", `/api/admin/upcoming/${id}/announce`);
+  const a = await call(MEMBER, "POST", `/api/admin/upcoming/${id}/announce`, { pings: [ROLE, R2, R3] });
   const b0 = last().body;
-  ok(a.ok && b0.content.startsWith(`<@&${ROLE}> <@&${R2}> <@&${R3}> New event`) && JSON.stringify(b0.allowed_mentions) === JSON.stringify({ parse: [], roles: [ROLE, R2, R3] }), "announce with no choice: all listed roles, no @everyone", b0);
+  ok(a.ok && b0.content.startsWith(`<@&${ROLE}> <@&${R2}> <@&${R3}> New event`) && JSON.stringify(b0.allowed_mentions) === JSON.stringify({ parse: [], roles: [ROLE, R2, R3] }), "announce with every role ticked: all listed roles, no @everyone", b0);
   ok(JSON.stringify(JSON.parse(sql(`SELECT pings p FROM upcoming_events WHERE id = ${id}`)[0].p)) === JSON.stringify([ROLE, R2, R3]), "the pings are recorded on the event");
   const listed = (await call(MEMBER, "GET", "/api/admin/upcoming")).events.find((e) => e.id === id);
   ok(listed.pinged.roles.length === 3 && listed.pinged.everyone === false, "admin list shows who was pinged", listed.pinged);
@@ -292,8 +293,8 @@ const msgOf = (id) => sql(`SELECT discord_message_id m FROM upcoming_events WHER
   await call(MEMBER, "DELETE", `/api/admin/upcoming/${id4}`);
   const id5 = await mk({ title: "Default again" });
   seen.length = 0;
-  await call(MEMBER, "POST", `/api/admin/upcoming/${id5}/announce`);
-  ok(!/@everyone/.test(last().body.content) && last().body.allowed_mentions.parse.length === 0, "@everyone allowed does not make it a default");
+  const noList = await call(MEMBER, "POST", `/api/admin/upcoming/${id5}/announce`);
+  ok(noList.status === 400 && /out of date.*Reload/.test(noList.error) && seen.length === 0, "an announce with no ping list (a page from before the deploy) is refused with a reload hint, nothing posted", noList);
   await call(MEMBER, "DELETE", `/api/admin/upcoming/${id5}`);
   // third review: a post deleted in Discord is replaced with the pings it had, not every role
   await put({ roles: [{ id: ROLE, label: "Events" }, { id: R2, label: "Tournaments" }, { id: R3, label: "Casual" }], everyoneOk: true });
@@ -302,7 +303,7 @@ const msgOf = (id) => sql(`SELECT discord_message_id m FROM upcoming_events WHER
   let row6 = (await call(MEMBER, "GET", "/api/admin/upcoming")).events.find((x) => x.id === id6);
   ok(JSON.stringify(row6.repost) === JSON.stringify({ roles: [R2], everyone: true }), "the page is told what a repost would ping", row6.repost);
   mode = "gone"; seen.length = 0;
-  const rp = await call(MEMBER, "POST", `/api/admin/upcoming/${id6}/announce`);
+  const rp = await call(MEMBER, "POST", `/api/admin/upcoming/${id6}/announce`, { pings: [R2, "everyone"] }); // what the page's confirm named (row6.repost)
   ok(rp.ok && rp.posted && seen.map((x) => x.method).join() === "PATCH,POST" && last().body.content.startsWith(`@everyone <@&${R2}> New event`) && JSON.stringify(last().body.allowed_mentions) === JSON.stringify({ parse: ["everyone"], roles: [R2] }), "deleted post: the new one pings only what the original did", last()?.body);
   mode = "ok";
   // a role removed from the list since (and @everyone once it's no longer allowed) is dropped from a repost; the card still knows it was pinged
@@ -310,10 +311,33 @@ const msgOf = (id) => sql(`SELECT discord_message_id m FROM upcoming_events WHER
   row6 = (await call(MEMBER, "GET", "/api/admin/upcoming")).events.find((x) => x.id === id6);
   ok(JSON.stringify(row6.repost) === JSON.stringify({ roles: [], everyone: false }) && JSON.stringify(row6.pinged.roles) === JSON.stringify([R2]), "repost drops removed roles and @everyone; pinged keeps the record", row6);
   mode = "gone"; seen.length = 0;
-  await call(MEMBER, "POST", `/api/admin/upcoming/${id6}/announce`);
+  await call(MEMBER, "POST", `/api/admin/upcoming/${id6}/announce`, { pings: [] });
   ok(last().method === "POST" && !/<@&|@everyone/.test(last().body.content) && last().body.allowed_mentions.roles.length === 0 && last().body.allowed_mentions.parse.length === 0, "repost after the roles were removed pings nobody", last()?.body);
   mode = "ok";
   await call(MEMBER, "DELETE", `/api/admin/upcoming/${id6}`);
+  // fourth review: an edit that finds the post deleted marks the event, and the card's ticks start as what that post pinged
+  await put({ roles: [{ id: ROLE, label: "Events" }, { id: R2, label: "Tournaments" }] });
+  const id8 = await mk({ title: "Edit finds it gone" });
+  await call(MEMBER, "POST", `/api/admin/upcoming/${id8}/announce`, { pings: [R2] });
+  let row8 = (await call(MEMBER, "GET", "/api/admin/upcoming")).events.find((x) => x.id === id8);
+  ok(row8.announced && row8.postDeleted === false, "a posted event isn't marked deleted", row8);
+  mode = "gone";
+  await call(MEMBER, "PUT", `/api/admin/upcoming/${id8}`, ev({ title: "Edit finds it gone 2", signupsOpenAt: null }));
+  mode = "ok";
+  row8 = (await call(MEMBER, "GET", "/api/admin/upcoming")).events.find((x) => x.id === id8);
+  ok(!row8.announced && row8.postDeleted === true && JSON.stringify(row8.repost) === JSON.stringify({ roles: [R2], everyone: false }), "edit found the post deleted: marked, with what it pinged for the ticks", row8);
+  seen.length = 0;
+  await call(MEMBER, "POST", `/api/admin/upcoming/${id8}/announce`, { pings: row8.repost.roles });
+  ok(last().method === "POST" && JSON.stringify(last().body.allowed_mentions.roles) === JSON.stringify([R2]), "announcing again pings only what the page sent", last()?.body?.allowed_mentions);
+  ok((await call(MEMBER, "GET", "/api/admin/upcoming")).events.find((x) => x.id === id8).postDeleted === false, "after reposting it's announced again");
+  await call(MEMBER, "DELETE", `/api/admin/upcoming/${id8}`);
+  // copy text only keeps room for the roles that exist (2 here), not always 5
+  const bigC = await call(MEMBER, "POST", "/api/admin/upcoming", ev({ title: "T".repeat(100), summary: "s".repeat(200), details: "d".repeat(1500), startsAt: at(7, 20), signupsOpenAt: at(2, 18), signupCloseAt: at(7, 19) }));
+  const bodyC = (await call(MEMBER, "GET", "/api/admin/upcoming")).events.find((x) => x.id === bigC.id).discordBody;
+  const full = `<@&${ROLE}> <@&${R2}>\n` + bodyC;
+  ok(bodyC.length > 2000 - 125 && full.length <= 2000, `copy text keeps room for the 2 listed roles only (${full.length} characters with both pings)`, bodyC.length);
+  await call(MEMBER, "DELETE", `/api/admin/upcoming/${bigC.id}`);
+  await put({ roles: [{ id: ROLE, label: "Events" }] });
   // a post whose pings were never recorded is edited without naming any role
   const id7 = await mk({ title: "Old post" });
   await call(MEMBER, "POST", `/api/admin/upcoming/${id7}/announce`, { pings: [ROLE] });

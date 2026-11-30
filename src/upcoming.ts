@@ -36,7 +36,8 @@ const when = (iso: string) => `<t:${unix(iso)}:F> (<t:${unix(iso)}:R>)`;
 /** Who an announcement pings: role ids from the staff-managed list, and optionally @everyone. */
 export interface Pings { roles: string[]; everyone: boolean }
 
-export function buildAnnouncement(ev: Pick<UpcomingRow, "title" | "summary" | "details" | "startsAt" | "signupsOpenAt" | "signupCloseAt">, pings: Pings, siteUrl: string) {
+/** copyRoom: characters kept free in copyBody for the ping line the page adds (default: 5 role mentions). */
+export function buildAnnouncement(ev: Pick<UpcomingRow, "title" | "summary" | "details" | "startsAt" | "signupsOpenAt" | "signupCloseAt">, pings: Pings, siteUrl: string, copyRoom = 125) {
   const ping = [...(pings.everyone ? ["@everyone"] : []), ...pings.roles.map((r) => `<@&${r}>`)].join(" ");
   const fields = [
     { name: "Starts", value: when(ev.startsAt), inline: false },
@@ -68,8 +69,8 @@ export function buildAnnouncement(ev: Pick<UpcomingRow, "title" | "summary" | "d
     return compose(keep > 0 ? ev.details.slice(0, keep).trimEnd() + "…" : "", ping);
   };
   // copyBody: the copy-paste text without its ping line. The page adds the roles ticked on the card,
-  // so room is kept for the longest possible line (5 role mentions of 24 characters, 4 spaces, a newline).
-  return { payload, text: fit(ping, MAX_TEXT), copyBody: fit("", MAX_TEXT - 125) };
+  // so copyRoom characters are kept free for that line.
+  return { payload, text: fit(ping, MAX_TEXT), copyBody: fit("", MAX_TEXT - copyRoom) };
 }
 
 // ---------- webhook ----------
@@ -138,8 +139,6 @@ async function getRoles(db: D1Database): Promise<{ roles: Role[]; everyoneOk: bo
   try { const j = JSON.parse(r?.roles ?? "[]"); if (Array.isArray(j)) roles = j.filter((x) => x && ROLE_RE.test(String(x.id)) && String(x.label ?? "").trim()).map((x) => ({ id: String(x.id), label: String(x.label).trim().slice(0, 40) })).slice(0, MAX_ROLES); } catch { /* corrupt value: no roles */ }
   return { roles, everyoneOk: r?.everyone === 1 };
 }
-/** Pings when an announce request names none (a page from before ping choices): every configured role, never @everyone. */
-const defaultPings = (roles: Role[]): Pings => ({ roles: roles.map((r) => r.id), everyone: false });
 /** The pings a Discord post actually went out with. Unknown (never recorded) means none: a post is never made to claim pings it didn't send. */
 function storedPings(e: Pick<UpcomingRow, "pings">): Pings {
   try { const j = JSON.parse(e.pings ?? "[]"); if (Array.isArray(j)) return { roles: j.map(String).filter((x) => ROLE_RE.test(x)), everyone: j.includes("everyone") }; } catch { /* corrupt value */ }
@@ -150,9 +149,15 @@ const repostPings = (e: Pick<UpcomingRow, "pings">, cfg: { roles: Role[]; everyo
   const p = storedPings(e);
   return { roles: p.roles.filter((id) => cfg.roles.some((r) => r.id === id)), everyone: p.everyone && cfg.everyoneOk };
 };
+/** Room for the longest ping line the page can add to the copy text: every listed role (and, once posted, the ones the post pinged). */
+function copyRoom(e: Pick<UpcomingRow, "pings">, roles: Role[]): number {
+  const ids = new Set([...roles.map((r) => r.id), ...storedPings(e).roles]);
+  return ids.size ? [...ids].reduce((n, id) => n + id.length + 5, 0) : 0; // "<@&" + id + ">" and a space or the newline
+}
 /** The ticked pings from an announce request, checked against the saved list. "everyone" needs the Head's opt-in. */
 function parsePings(raw: unknown, cfg: { roles: Role[]; everyoneOk: boolean }): Pings | { error: string } {
-  if (raw === undefined || raw === null) return defaultPings(cfg.roles);
+  // A page from before ping choices sends none. Never guess (that would ping every role): ask for a reload.
+  if (raw === undefined || raw === null) return { error: "This page is out of date. Reload it, then announce again." };
   if (!Array.isArray(raw) || raw.length > MAX_ROLES + 1) return { error: "Invalid ping choices." };
   const want = [...new Set(raw.map(String))];
   const everyone = want.includes("everyone");
@@ -203,7 +208,10 @@ export async function handleUpcomingAdmin(req: Request, db: D1Database, path: st
 
   if (path === "/api/admin/upcoming" && req.method === "GET") {
     const { results } = await db.prepare(`SELECT ${COLS} FROM upcoming_events ORDER BY (status = 'scheduled') DESC, CASE WHEN status = 'scheduled' THEN starts_at END, id DESC LIMIT 40`).all<UpcomingRow>();
-    const events = results.map((e) => ({ ...e, announced: !!postId(e) || e.discordMessageId === UNKNOWN, discordBody: buildAnnouncement(e, { roles: [], everyone: false }, cx.origin).copyBody, pinged: e.pings ? storedPings(e) : null, repost: e.pings ? repostPings(e, cfg) : null }));
+    const events = results.map((e) => ({ ...e, announced: !!postId(e) || e.discordMessageId === UNKNOWN, discordBody: buildAnnouncement(e, { roles: [], everyone: false }, cx.origin, copyRoom(e, cfg.roles)).copyBody,
+      // posted once, but the post was deleted in Discord: the card's ticks start as what that post pinged
+      postDeleted: e.discordMessageId === null && e.pings !== null,
+      pinged: e.pings ? storedPings(e) : null, repost: e.pings ? repostPings(e, cfg) : null }));
     return json({ events, connection: { webhook: wh.state, roles: cfg.roles, everyoneOk: cfg.everyoneOk, maxRoles: MAX_ROLES }, tournamentExists: !!(await getTournament(db)) });
   }
 
@@ -307,10 +315,10 @@ export async function handleUpcomingAdmin(req: Request, db: D1Database, path: st
       const r = await hook(wh.url, "PATCH", buildAnnouncement(ev, storedPings(ev), cx.origin).payload, mid);
       if (r.ok) return json({ ok: true, updated: true });
       if (!r.gone) return json({ error: r.error }, 502);
-      // The old post was deleted in Discord: fall through and post a fresh one, pinging what the original did
-      // (the page's confirm box names them), never the whole role list.
+      // The old post was deleted in Discord: fall through and post a fresh one with the pings the page's
+      // confirm box named (what the original pinged, unless the host changed the ticks).
     }
-    const pings = mid ? repostPings(ev, cfg) : asked;
+    const pings = asked;
     // Claim the row first so two people announcing at once can't both post.
     const claim = await db.prepare(`UPDATE upcoming_events SET discord_message_id = '${PENDING}', updated_at = datetime('now') WHERE id = ? AND status = 'scheduled' AND (discord_message_id IS ? OR (discord_message_id = '${PENDING}' AND updated_at < datetime('now', '-1 minute')))`).bind(id, mid).run();
     if (!claim.meta.changes) return json({ error: "Someone else is announcing this event right now. Refresh and check." }, 409);

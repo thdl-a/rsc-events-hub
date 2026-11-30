@@ -11,8 +11,8 @@ const etH = (m) => Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/
 const at = (days, hour) => { let m = Math.floor((Date.now() + days * 864e5) / 1800e3) * 1800e3; while (etH(m) !== 0 || new Date(m).getUTCMinutes() !== 0) m -= 1800e3; return new Date(m + hour * 3600e3).toISOString(); };
 
 // A tiny stand-in for Discord's webhook (the test server posts to :8797) so Announce can be clicked for real.
-const posts = []; let nextId = 9000;
-const mock = http.createServer((req, res) => { let b = ""; req.on("data", (d) => (b += d)); req.on("end", () => { posts.push({ method: req.method, body: b ? JSON.parse(b) : null }); res.writeHead(200, { "Content-Type": "application/json" }); res.end(JSON.stringify({ id: String(nextId++) })); }); });
+const posts = []; let nextId = 9000, mockGone = false; // mockGone: edits answer 404, as if the post was deleted in Discord
+const mock = http.createServer((req, res) => { let b = ""; req.on("data", (d) => (b += d)); req.on("end", () => { posts.push({ method: req.method, body: b ? JSON.parse(b) : null }); if (mockGone && req.method === "PATCH") { res.writeHead(404); return res.end("{}"); } res.writeHead(200, { "Content-Type": "application/json" }); res.end(JSON.stringify({ id: String(nextId++) })); }); });
 await new Promise((r) => mock.listen(8797, r));
 
 await api("DELETE", "/api/admin/tournament"); // no tournament, so the upcoming card takes the empty-state slot
@@ -189,6 +189,42 @@ for (const [w, label] of [[1300, "desktop"], [375, "phone"]]) {
   ok(/Pinged: role 323456789012345678/.test(cardTxt), "a removed role still shows on the Pinged line", cardTxt);
   await pg.close();
   await api("DELETE", `/api/admin/upcoming/${evId}`); await api("DELETE", `/api/admin/upcoming/${ev3}`);
+  await api("PUT", "/api/admin/upcoming/settings", { roles: [{ id: R1, label: "Events" }], everyoneOk: false });
+}
+
+// Fourth review: a post deleted in Discord comes back with the ticks it had; unsaved role rows survive a redraw.
+{
+  const R1 = "123456789012345678", R2 = "223456789012345678", wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  await api("PUT", "/api/admin/upcoming/settings", { roles: [{ id: R1, label: "Events" }, { id: R2, label: "Tournaments" }], everyoneOk: false });
+  const start = at(8, 20);
+  const id = (await api("POST", "/api/admin/upcoming", { title: "Gone test", startsAt: start })).id;
+  await api("POST", `/api/admin/upcoming/${id}/announce`, { pings: [R2] });
+  mockGone = true;
+  await api("PUT", `/api/admin/upcoming/${id}`, { title: "Gone test 2", startsAt: start });
+  mockGone = false;
+  const pg = await open("/admin", 1300, HEAD, () => localStorage.setItem("rscev_admintab", "events"));
+  const card = await pg.evaluate((i) => document.querySelector(`[data-upedit="${i}"]`).closest(".box").innerText, id);
+  ok(/Post deleted in Discord/.test(card) && /That post pinged: Tournaments/.test(card) && /Announce again/.test(card), "deleted post: the card says so and what it pinged", card);
+  const ticks = await pg.$$eval(`[data-upping="${id}"]`, (c) => c.map((x) => [x.value, x.checked]));
+  ok(JSON.stringify(ticks) === JSON.stringify([[R1, false], [R2, true]]), "deleted post: the ticks start as what it pinged", ticks);
+  let confirmText = "";
+  pg.removeAllListeners("dialog"); pg.on("dialog", async (d) => { confirmText = d.message(); await d.accept(); });
+  await pg.click(`[data-upann="${id}"]`);
+  await wait(1500);
+  const sent = posts.filter((p) => p.method === "POST").pop()?.body;
+  ok(/This pings: Tournaments\./.test(confirmText) && JSON.stringify(sent?.allowed_mentions?.roles) === JSON.stringify([R2]), "announce again: the confirm and Discord both get only Tournaments", [confirmText, sent?.allowed_mentions]);
+  // An added role row that isn't saved yet survives Send test message (which redraws the tab).
+  await pg.click("#upRoleAdd");
+  await pg.$$eval(".upRoleRow", (r) => { const l = r[r.length - 1]; l.querySelector(".upRL").value = "Draft"; const i = l.querySelector(".upRI"); i.value = "423456789012345678"; i.dispatchEvent(new Event("input", { bubbles: true })); });
+  await pg.click("#upTest");
+  await wait(1500);
+  let rows = await pg.$$eval(".upRoleRow .upRL", (r) => r.map((x) => x.value));
+  ok(rows.join() === "Events,Tournaments,Draft" && /Unsaved changes/.test(await pg.evaluate(() => document.body.innerText)), "unsaved role rows survive a redraw, with a reminder", rows);
+  await pg.click("#upRoleSave");
+  await wait(1500);
+  ok((await api("GET", "/api/admin/upcoming")).connection.roles.length === 3 && !/Unsaved changes/.test(await pg.evaluate(() => document.body.innerText)), "saving keeps them and clears the reminder");
+  await pg.close();
+  await api("DELETE", `/api/admin/upcoming/${id}`);
   await api("PUT", "/api/admin/upcoming/settings", { roles: [{ id: R1, label: "Events" }], everyoneOk: false });
 }
 

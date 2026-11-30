@@ -92,6 +92,7 @@ Each announcement then shows a tick box per role (all ticked to start), so whoev
 - The card shows **Announced** and who was pinged.
 - Editing the event or pressing **Update Discord post** changes the post but never pings again.
 - If the post was deleted in Discord, **Update Discord post** puts up a new one pinging the same roles as the first, minus any removed from the list since. The confirm box names them.
+- If an edit finds the post was deleted, the card says **Post deleted in Discord**. Its ticks start as what that post pinged. Change them if needed, then press **Announce again**.
 - A role removed from the list still shows on the card's "Pinged" line, as its role ID.
 - **Delete** removes the Discord post first. If Discord refuses, you are asked whether to delete anyway.
 - If Discord accepted a post but did not return its id, the site says so. It cannot edit or delete that post: fix it in Discord by hand. It also will not post the same event twice.

@@ -90,7 +90,8 @@ Look at the box at the top of the Events tab. It says either "Connected" or "Not
 2. Change what you need and press **Save changes** (or **Cancel** to stop).
 3. If the button posted it to Discord, the Discord post is updated too, with no new ping. If you posted it by hand, edit your Discord post yourself.
 4. If someone deleted the post in Discord, **Update Discord post** puts up a new one that pings the same roles as the first one. The confirm box names them.
-5. You cannot move the start time into the past. Saving other fields never changes a time you did not touch.
+5. If saving finds the post was deleted, the card says **Post deleted in Discord** and its ticks start as what that post pinged. Check them and press **Announce again**.
+6. You cannot move the start time into the past. Saving other fields never changes a time you did not touch.
 
 ### Start the event
 

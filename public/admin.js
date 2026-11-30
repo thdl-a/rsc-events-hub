@@ -279,9 +279,11 @@ function etPicker(id, iso, fromMin = 0) {
   return `<div class="row" style="flex-wrap:nowrap"><input id="${id}D" type="date" value="${date}" aria-label="Date"><select id="${id}T" aria-label="Time" style="flex:0 0 7.5rem">${opts.join("")}</select></div>`;
 }
 
-// One editable row of the Discord role list (also used when "Add role" is pressed).
 /** Names for a set of pings. A role removed from the list since shows as its id, so the card still says who was notified. */
 const pingNames = (p, roles) => [...(p.everyone ? ["@everyone"] : []), ...p.roles.map((id) => roles.find((r) => r.id === id)?.label ?? `role ${id}`)];
+// Role rows a Head has changed but not saved, kept so a redraw of the tab (after any other button) doesn't lose them.
+let UP_ROLE_DRAFT = null; // { roles: [{ label, id }], everyoneOk } or null
+// One editable row of the Discord role list (also used when "Add role" is pressed).
 const roleRow = (r = { id: "", label: "" }) => `<div class="row upRoleRow" style="flex-wrap:nowrap;margin-bottom:6px"><input class="upRL" value="${esc(r.label)}" placeholder="Label (e.g. Events)" maxlength="40" aria-label="Role label" style="flex:1 1 9rem"><input class="upRI" value="${esc(r.id)}" placeholder="Role ID" inputmode="numeric" maxlength="20" aria-label="Role ID" style="flex:1 1 11rem"><button class="danger upRX" type="button" aria-label="Remove role">Remove</button></div>`;
 function eventsTab(up, t) {
   if (!up) return `<div class="box loading">Loading…</div>`;
@@ -297,9 +299,10 @@ function eventsTab(up, t) {
       : conn.webhook === "invalid" ? `<div class="banner warn">The webhook secret isn't a valid Discord webhook URL. A Head needs to fix it (see docs/handover.md). Until then, use <b>Copy for Discord</b>.</div>`
       : `<div class="banner info">Not connected to Discord yet. Use <b>Copy for Discord</b> and paste the post yourself. A Head can connect a webhook (see docs/handover.md).</div>`}
     ${head ? `<h4 style="margin:8px 0 4px;font-size:13px">Roles to ping <span class="muted">(up to ${conn.maxRoles ?? 5})</span></h4>
-      <div id="upRoles">${roles.map(roleRow).join("")}</div>
-      <div class="row"><button type="button" id="upRoleAdd" ${roles.length >= (conn.maxRoles ?? 5) ? "disabled" : ""}>Add role</button>
-        <label style="display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" id="upEveryoneOk" ${conn.everyoneOk ? "checked" : ""}> Allow <b>@everyone</b> (pings the whole server)</label></div>
+      <div id="upRoles">${(UP_ROLE_DRAFT?.roles ?? roles).map(roleRow).join("")}</div>
+      ${UP_ROLE_DRAFT ? `<p class="note" style="color:var(--warn,#c80)">Unsaved changes. Press <b>Save roles</b> to keep them.</p>` : ""}
+      <div class="row"><button type="button" id="upRoleAdd" ${(UP_ROLE_DRAFT?.roles ?? roles).length >= (conn.maxRoles ?? 5) ? "disabled" : ""}>Add role</button>
+        <label style="display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" id="upEveryoneOk" ${(UP_ROLE_DRAFT?.everyoneOk ?? conn.everyoneOk) ? "checked" : ""}> Allow <b>@everyone</b> (pings the whole server)</label></div>
       <div class="row" style="margin-top:8px"><button class="primary" id="upRoleSave">Save roles</button>${conn.webhook === "ok" ? `<button id="upTest">Send test message</button>` : ""}</div>
       <p class="note">Role ID: in Discord (Developer Mode on), Server Settings → Roles → right-click the role → Copy Role ID. The label is only for you; Discord never sees it. Each announcement lets you tick which of these to ping.</p>`
       : `<p class="note">${roles.length ? `Roles you can ping: ${roles.map((r) => esc(r.label)).join(", ")}${conn.everyoneOk ? " and @everyone" : ""}.` : "No roles are set, so announcements won't ping anyone. A Head can add them."}</p>`}
@@ -320,16 +323,17 @@ function eventsTab(up, t) {
     ${cur?.announced ? `<p class="note">${conn.webhook === "ok" ? "Saving also updates the Discord post." : "Discord isn't connected, so saving won't change the Discord post. Edit it there by hand."}</p>` : ""}<div class="banner" id="upMsg"></div></div>`;
   const sched = up.events.filter((e) => e.status === "scheduled"), started = up.events.filter((e) => e.status === "started");
   const card = (e) => `<div class="box"><div class="row" style="justify-content:space-between;align-items:baseline"><b>${esc(e.title)}</b>
-      <span>${e.announced ? `<span class="pill ok">Announced</span>` : `<span class="pill">Not announced</span>`}</span></div>
+      <span>${e.announced ? `<span class="pill ok">Announced</span>` : e.postDeleted ? `<span class="pill warn">Post deleted in Discord</span>` : `<span class="pill">Not announced</span>`}</span></div>
     <div class="note" style="margin:4px 0">Starts ${esc(fmt(e.startsAt))}${e.signupCloseAt ? ` · signups close ${esc(fmt(e.signupCloseAt))}` : ""}</div>
     ${e.summary ? `<div>${esc(e.summary)}</div>` : ""}
     ${!e.announced && (roles.length || (conn.webhook === "ok" && conn.everyoneOk)) ? `<div class="row" style="margin-top:6px"><span class="note">Ping:</span>
-      ${roles.map((r) => `<label style="display:flex;gap:4px;align-items:center;font-weight:400"><input type="checkbox" data-upping="${e.id}" value="${esc(r.id)}" checked> ${esc(r.label)}</label>`).join("")}
-      ${conn.webhook === "ok" && conn.everyoneOk ? `<label style="display:flex;gap:4px;align-items:center;font-weight:600;color:var(--bad)"><input type="checkbox" data-upping="${e.id}" value="everyone"> @everyone</label>` : ""}</div>` : ""}
+      ${roles.map((r) => `<label style="display:flex;gap:4px;align-items:center;font-weight:400"><input type="checkbox" data-upping="${e.id}" value="${esc(r.id)}" ${!e.postDeleted || e.repost?.roles.includes(r.id) ? "checked" : ""}> ${esc(r.label)}</label>`).join("")}
+      ${conn.webhook === "ok" && conn.everyoneOk ? `<label style="display:flex;gap:4px;align-items:center;font-weight:600;color:var(--bad)"><input type="checkbox" data-upping="${e.id}" value="everyone" ${e.postDeleted && e.repost?.everyone ? "checked" : ""}> @everyone</label>` : ""}</div>` : ""}
     ${e.announced && e.pinged ? `<div class="note" style="margin-top:4px">Pinged: ${pingNames(e.pinged, roles).map(esc).join(", ") || "nobody"}</div>` : ""}
+    ${e.postDeleted ? `<div class="note" style="margin-top:4px">Its Discord post was deleted in Discord. That post pinged: ${pingNames(e.pinged, roles).map(esc).join(", ") || "nobody"}. The ticks start as that${conn.webhook === "ok" ? "; press Announce again to repost" : ""}.</div>` : ""}
     <div class="row" style="margin-top:8px">
       <button data-upedit="${e.id}">Edit</button>
-      ${conn.webhook === "ok" ? `<button class="primary" data-upann="${e.id}">${e.announced ? "Update Discord post" : "Announce to Discord"}</button>` : ""}
+      ${conn.webhook === "ok" ? `<button class="primary" data-upann="${e.id}">${e.announced ? "Update Discord post" : e.postDeleted ? "Announce again" : "Announce to Discord"}</button>` : ""}
       <button data-upcopy="${e.id}">Copy for Discord</button>
       <button data-upstart="${e.id}" ${up.tournamentExists ? 'disabled title="A tournament already exists. Finish or clear it first."' : ""}>Start event</button>
       <button class="danger" data-updel="${e.id}">Delete</button></div></div>`;
@@ -713,18 +717,21 @@ async function load() {
       UP_EDIT = null;
     }));
     on("upCancel", () => { UP_EDIT = null; load(); });
-    const wireRoleRows = () => document.querySelectorAll(".upRX").forEach((b) => (b.onclick = () => { b.closest(".upRoleRow").remove(); if ($("upRoleAdd")) $("upRoleAdd").disabled = false; }));
+    const keepDraft = () => { UP_ROLE_DRAFT = { roles: [...document.querySelectorAll(".upRoleRow")].map((r) => ({ label: r.querySelector(".upRL").value, id: r.querySelector(".upRI").value })), everyoneOk: !!$("upEveryoneOk")?.checked }; };
+    const wireRoleRows = () => document.querySelectorAll(".upRX").forEach((b) => (b.onclick = () => { b.closest(".upRoleRow").remove(); if ($("upRoleAdd")) $("upRoleAdd").disabled = false; keepDraft(); }));
     wireRoleRows();
+    $("upRoles")?.addEventListener("input", keepDraft);
+    $("upEveryoneOk")?.addEventListener("change", keepDraft);
     on("upRoleAdd", () => {
       const max = up.connection.maxRoles ?? 5;
       if (document.querySelectorAll(".upRoleRow").length >= max) return;
       $("upRoles").insertAdjacentHTML("beforeend", roleRow());
-      wireRoleRows();
+      wireRoleRows(); keepDraft();
       if (document.querySelectorAll(".upRoleRow").length >= max) $("upRoleAdd").disabled = true;
     });
     on("upRoleSave", guard("upConnMsg", () => {
       const rolesNow = [...document.querySelectorAll(".upRoleRow")].map((r) => ({ label: r.querySelector(".upRL").value, id: r.querySelector(".upRI").value })).filter((r) => r.label.trim() || r.id.trim());
-      return api("/api/admin/upcoming/settings", "PUT", { roles: rolesNow, everyoneOk: $("upEveryoneOk").checked });
+      return api("/api/admin/upcoming/settings", "PUT", { roles: rolesNow, everyoneOk: $("upEveryoneOk").checked }).then(() => { UP_ROLE_DRAFT = null; });
     }, "Roles saved."));
     on("upTest", guard("upConnMsg", async () => { $("upTest").disabled = true; await api("/api/admin/upcoming/test", "POST"); }, "Test message sent. Check the announcements channel."));
     document.querySelectorAll("[data-upedit]").forEach((b) => (b.onclick = () => { UP_EDIT = Number(b.dataset.upedit); load().then(() => window.scrollTo({ top: 0, behavior: "smooth" })); }));
@@ -738,7 +745,8 @@ async function load() {
         : `\n\nThis pings: ${names}.${chosen.everyone ? "\n\n@EVERYONE notifies the WHOLE server. Are you sure?" : ""}`;
       if (!confirm(`${e.announced ? "Update the Discord post for" : "Post to Discord:"} "${e.title}"?${pingNote}`)) throw new Error("Cancelled.");
       b.disabled = true;
-      const send = e.announced ? undefined : { pings: ticks };
+      // Always send exactly what the confirm box named (for an existing post: what a replacement would ping if it was deleted).
+      const send = { pings: [...chosen.roles, ...(chosen.everyone ? ["everyone"] : [])] };
       let r;
       try { r = await api(`/api/admin/upcoming/${e.id}/announce`, "POST", send); }
       catch (err) {
