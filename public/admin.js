@@ -404,23 +404,32 @@ function seasonTab(settings) {
     ${settings.tierOrder.length ? `<div class="set">${["upper", "mid", "lower"].map((d) => `<span class="k">${DIV_LABEL[d]}</span><span class="v">${divisions(settings.tierOrder)[d].map(esc).join(", ") || "—"}</span>`).join("")}</div>` : `<p class="muted" style="margin:0">Set the tier order first.</p>`}</div>`;
 }
 
+let PL_Q = ""; // Players tab search text (lower case), kept across redraws
+const plHit = (q, ...vals) => !q || vals.some((v) => String(v ?? "").toLowerCase().includes(q));
+const NONE_ROW = (n, text) => `<tr><td colspan="${n}" class="muted">${text}</td></tr>`;
+const overrideRows = (list, q) => list.length ? list.map((o) => `<tr><td class="mm">${esc(o.rscId)}</td><td><span class="nm">${esc(o.name ?? "")}</span></td><td class="n">${o.mmr}</td><td>${esc(o.tier ?? "")}</td><td class="n"><button class="link danger" data-delov="${esc(o.rscId)}">remove</button></td></tr>`).join("") : NONE_ROW(5, q ? "No overrides match." : "No overrides yet.");
+const linkRows = (list, q) => list.length ? list.map((l) => `<tr><td class="mm">${esc(l.rscId)}</td><td><span class="nm">${esc(l.name ?? "")}</span>${l.manual ? ` <span class="pill">manual</span>` : ""}</td><td class="mm">${esc(l.discordId)}</td><td class="n"><button class="link danger" data-dellink="${esc(l.discordId)}">unlink</button></td></tr>`).join("") : NONE_ROW(4, q ? "No links match." : "No links yet.");
+const overrideCount = (shown, total, q) => (q ? `${shown} of ${total}` : String(total));
+const linkCount = (n, q) => (q ? `${n} found` : `latest ${n}`);
+
 function playersTab(settings, overrides, links) {
   const tiers = [["", "Tier (optional)"], ...settings.tierOrder.map((x) => [x, x])];
-  return `<div class="box"><h3>MMR overrides <span class="count">(${overrides.length})</span></h3>
+  const q = PL_Q;
+  const shownOv = overrides.filter((o) => plHit(q, o.name, o.rscId));
+  return `<div class="box"><h3>Find a player</h3>
+    <input id="plSearch" type="search" value="${esc(PL_Q)}" placeholder="Search by player name or RSC ID" aria-label="Search players by name or RSC ID" autocomplete="off" style="width:100%;max-width:420px">
+    <p class="note" style="margin:4px 0 0">Filters both lists below.</p></div>
+  <div class="box"><h3>MMR overrides <span class="count">(<span id="ovCount">${overrideCount(shownOv.length, overrides.length, q)}</span>)</span></h3>
     <p class="note" style="margin-top:0">For players with no Contracts row. Used for MMR and tier at signup.</p>
-    ${overrides.length ? `<div class="scroll"><table><thead><tr><th>Player</th><th class="n">MMR</th><th>Tier</th><th></th></tr></thead><tbody>
-      ${overrides.map((o) => `<tr><td><span class="nm">${esc(o.name ?? "")}</span> <span class="mm">${esc(o.rscId)}</span></td><td class="n">${o.mmr}</td><td>${esc(o.tier ?? "")}</td><td class="n"><button class="link danger" data-delov="${esc(o.rscId)}">remove</button></td></tr>`).join("")}
-    </tbody></table></div>` : ""}
+    <div class="scroll"><table><thead><tr><th>RSC ID</th><th>Player</th><th class="n">MMR</th><th>Tier</th><th></th></tr></thead><tbody id="ovBody">${overrideRows(shownOv, q)}</tbody></table></div>
     <div class="row" style="margin-top:8px"><input id="ovRsc" placeholder="RSC ID" aria-label="RSC ID"><input id="ovMmr" type="number" placeholder="MMR" aria-label="MMR">
       <select id="ovTier" aria-label="Tier">${tiers.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join("")}</select><button class="primary" id="saveOv">Save override</button></div>
     <div class="banner" id="ovMsg"></div></div>
-  <div class="box"><h3>Identity links <span class="count">(latest ${links.length})</span></h3>
+  <div class="box"><h3>Identity links <span class="count">(<span id="lkCount">${linkCount(links.length, q)}</span>)</span></h3>
     <p class="note" style="margin-top:0">Link a Discord account to an RSC ID by hand (for players not matched in MMS).</p>
     <div class="row"><input id="lkDiscord" placeholder="Discord user ID" inputmode="numeric" aria-label="Discord user ID"><input id="lkRsc" placeholder="RSC ID" aria-label="RSC ID"><button class="primary" id="addLink">Link</button></div>
     <div class="banner" id="linkMsg"></div>
-    ${links.length ? `<div class="scroll" style="margin-top:8px;max-height:420px"><table><thead><tr><th>Player</th><th>Discord ID</th><th></th></tr></thead><tbody>
-      ${links.map((l) => `<tr><td><span class="nm">${esc(l.name ?? "")}</span> <span class="mm">${esc(l.rscId)}${l.manual ? " · manual" : ""}</span></td><td class="mm">${esc(l.discordId)}</td><td class="n"><button class="link danger" data-dellink="${esc(l.discordId)}">unlink</button></td></tr>`).join("")}
-    </tbody></table></div>` : ""}</div>`;
+    <div class="scroll" style="margin-top:8px;max-height:420px"><table><thead><tr><th>RSC ID</th><th>Player</th><th>Discord ID</th><th></th></tr></thead><tbody id="lkBody">${linkRows(links, q)}</tbody></table></div></div>`;
 }
 
 function teamTab(admins, guildCheck) {
@@ -467,7 +476,7 @@ async function load() {
   const head = ROLE === "head";
   const [settings, { admins, guildCheck }, t, ov, lk, hist, audit, up] = await Promise.all([
     api("/api/admin/settings"), api("/api/admin/admins"), api("/api/tournament"),
-    head ? api("/api/admin/overrides") : { overrides: [] }, head ? api("/api/admin/links") : { links: [] },
+    head ? api("/api/admin/overrides") : { overrides: [] }, head ? api("/api/admin/links" + (tab === "players" && PL_Q ? `?q=${encodeURIComponent(PL_Q)}` : "")) : { links: [] },
     tab === "history" ? api("/api/admin/history") : null,
     head && tab === "audit" ? api("/api/admin/audit") : null,
     tab === "events" ? api("/api/admin/upcoming").catch((e) => ({ loadError: e.message })) : null,
@@ -480,6 +489,7 @@ async function load() {
   $("tabs").innerHTML = TABS.map(([k, l]) => `<button class="${k === tab ? "on" : ""}" data-tab="${k}">${l}</button>`).join("");
   document.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => { tab = b.dataset.tab; try { localStorage.setItem(TAB_KEY, tab); } catch { /* */ } load(); }));
   app.innerHTML = { run: () => runTab(t), setup: () => setupTab(t, settings), season: () => seasonTab(settings), history: () => historyTab(hist), players: () => playersTab(settings, overrides, links), team: () => teamTab(admins, guildCheck), audit: () => auditTab(audit?.entries ?? []), events: () => eventsTab(up, t) }[tab]();
+  markUpdated();
 
   /** Run fn; on success toast + reload, on error show banner. */
   const guard = (msgId, fn, done) => async () => {
@@ -813,9 +823,28 @@ async function load() {
 
   // ---- Players ----
   on("saveOv", guard("ovMsg", () => api("/api/admin/overrides", "PUT", { rscId: $("ovRsc").value, mmr: Number($("ovMmr").value), tier: $("ovTier").value || null }), "Override saved."));
-  document.querySelectorAll("[data-delov]").forEach((b) => (b.onclick = guard("ovMsg", () => api(`/api/admin/overrides/${b.dataset.delov}`, "DELETE"), "Override removed.")));
+  const wirePlayerRows = () => {
+    document.querySelectorAll("[data-delov]").forEach((b) => (b.onclick = guard("ovMsg", () => api(`/api/admin/overrides/${b.dataset.delov}`, "DELETE"), "Override removed.")));
+    document.querySelectorAll("[data-dellink]").forEach((b) => (b.onclick = guard("linkMsg", async () => { if (!confirm("Unlink this account?")) throw new Error("Cancelled."); await api(`/api/admin/links/${b.dataset.dellink}`, "DELETE"); }, "Unlinked.")));
+  };
+  wirePlayerRows();
+  let plTimer = null;
+  if ($("plSearch")) $("plSearch").oninput = () => {
+    clearTimeout(plTimer);
+    plTimer = setTimeout(async () => {
+      const q = $("plSearch").value.trim().toLowerCase().slice(0, 64);
+      PL_Q = q;
+      const shown = overrides.filter((o) => plHit(q, o.name, o.rscId));
+      $("ovBody").innerHTML = overrideRows(shown, q); $("ovCount").textContent = overrideCount(shown.length, overrides.length, q);
+      try {
+        const r = await api(`/api/admin/links${q ? `?q=${encodeURIComponent(q)}` : ""}`);
+        if (PL_Q !== q) return; // a newer search is already running
+        $("lkBody").innerHTML = linkRows(r.links, q); $("lkCount").textContent = linkCount(r.links.length, q);
+      } catch (e) { banner($("linkMsg"), e.message); }
+      wirePlayerRows();
+    }, 250);
+  };
   on("addLink", guard("linkMsg", () => api("/api/admin/links", "POST", { discordId: $("lkDiscord").value, rscId: $("lkRsc").value }), "Linked."));
-  document.querySelectorAll("[data-dellink]").forEach((b) => (b.onclick = guard("linkMsg", async () => { if (!confirm("Unlink this account?")) throw new Error("Cancelled."); await api(`/api/admin/links/${b.dataset.dellink}`, "DELETE"); }, "Unlinked.")));
 
   // ---- Admins ----
   on("addAdmin", guard("adminMsg", () => api("/api/admin/admins", "POST", { discordId: $("newId").value, label: $("newLabel").value, role: $("newRole").value }), "Added."));
@@ -837,4 +866,5 @@ async function load() {
 }
 
 load();
+refreshBar(() => load());
 autoRefresh(load, () => !LIVE_STATUSES.includes(lastStatus) || !["run", "team"].includes(tab) || !!$("seriesEdit")?.innerHTML, () => 60000);

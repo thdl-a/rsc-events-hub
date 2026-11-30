@@ -26,7 +26,7 @@ await head.click('[data-tab="season"]'); await settle();
 let t = await body(head);
 ok(/Maintenance mode/.test(t) && /Off\. The site is open to everyone/.test(t) && /Turn on maintenance/.test(t), "Admin tab: maintenance box, off", t.slice(0, 300));
 await head.type("#maintMsg", "Back in about 15 minutes");
-await head.click("#maintToggle"); await settle(); await until(head, /Maintenance mode is on: only staff/);
+await head.click("#maintToggle"); await settle(); await until(head, /Turn off maintenance/);
 t = await body(head);
 ok(/Turn off maintenance/.test(t) && /On\. Only staff can use the site/.test(t) && /Maintenance mode is on: only staff/.test(t), "turned on: box and staff banner show", t.slice(0, 300));
 await head.screenshot({ path: `${OUT}/maint-season.png`, fullPage: true });

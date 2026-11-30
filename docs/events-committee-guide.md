@@ -137,7 +137,7 @@ You need a draft event first: either from **Start event** on the Events tab, or 
 
 The Run tab is where you do most of the work. An event moves through these stages, shown as a row of steps at the top: **Draft, Signups open, Signups closed, Team review, Live, Complete**. There is no check-in: a player or team that is signed up counts as present. You move forward with the large button at the top of the tab. The site makes one move on its own: it closes signups at the signups close time. If the start time passes and the bracket has not started, a banner on the Run tab reminds you.
 
-While an event is in progress the Run page and the player page both refresh every minute, and both refresh as soon as you return to the tab, so you do not need to reload.
+While an event is in progress the Run page and the player page both refresh every minute, and both refresh as soon as you return to the tab, so you do not need to reload. A bar at the top of both pages shows **Last updated** with the time, and a **Refresh** button if you want the newest scores right now. Tell players who ask about a missing score to press it too.
 
 ### 1. Open signups
 
@@ -232,7 +232,7 @@ The team keeps its name, seed and results. The replacement must be in the RSC pl
 
 ### 7. After the final
 
-1. The event shows **Complete** and is saved to history automatically, with stats and leaderboards updated.
+1. The event shows **Complete** and is saved to history automatically, with stats and leaderboards updated. The home page now shows the full final standings and points at the top, in large type, until you clear the event.
 2. Press **Export .xlsx** to download the results as a spreadsheet.
 3. When you are ready for the next event, press **Clear tournament…** and type the tournament name to confirm. History is kept.
 

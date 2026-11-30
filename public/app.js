@@ -121,7 +121,12 @@ function actionBoxes(t) {
     else if (me.canSignup) status += `<button class="primary" data-act="signup">Sign up</button>`;
     else status += teamForm;
   }
-  else if (me.signupBlockedReason && !(me.invites ?? []).length && !me.series) status = `<p class="muted" style="margin:0">${esc(me.signupBlockedReason)}</p>`;
+  else if (me.signupBlockedReason && !(me.invites ?? []).length && !me.series) {
+    status = `<p class="muted" style="margin:0">${esc(me.signupBlockedReason)}</p>`;
+    // Staff can still add a player by hand until the bracket starts (not in a draft, which has no signups yet).
+    if (["signups_open", "signups_closed", "team_review"].includes(t.status))
+      status += `<p class="note" style="margin:8px 0 0">Not signed up for this season, or think this is a mistake? Contact an Events Committee member or an Admin in the RSC Discord to be added manually.</p>`;
+  }
   if (status) html += `<div class="box"><h3>Your status</h3>${status}</div>`;
   return html + `<div class="banner" id="tMsg"></div>`;
 }
@@ -191,7 +196,24 @@ function homeCards(h, me, upcoming = []) {
   return `${empty}<div style="height:12px"></div>${recap}${mine}${top}${how}`;
 }
 
-function tournamentPanel(t, home, me, upcoming = []) {
+// ---------- final standings (a finished event, until it is cleared) ----------
+
+let FINAL = { id: null, data: null }; // the standings for the finished event, fetched once per event
+const finMedal = (n) => (n === 1 ? "🥇" : n === 2 ? "🥈" : n <= 4 ? "🥉" : "");
+const finPts = (n) => (Number.isInteger(n) ? n : n.toFixed(1));
+function finalStandings(d, t, me) {
+  if (!d?.brackets?.length) return "";
+  const solo = d.event.teamSize === 1, multi = d.brackets.length > 1;
+  const mine = (x) => !!me?.rscId && x.players.some((p) => p.rscId === me.rscId);
+  const link = `<a href="/stats?event=${t.eventId}">Full results and brackets on the event page</a>`;
+  return `<div class="box final"><h3>🏆 Final standings and points</h3>
+    ${d.brackets.map((b) => `${multi ? `<h4 class="phead">${esc(b.name)}${b.weight !== 1 ? ` <span class="count">· points ×${b.weight}</span>` : ""}</h4>` : ""}
+      <div class="scroll"><table><thead><tr><th>Finish</th><th>${solo ? "Player" : "Team"}</th>${solo ? "" : "<th>Players</th>"}<th class="n">Series</th><th class="n">Points</th></tr></thead><tbody>
+      ${b.entries.map((x) => `<tr${mine(x) ? ' class="ready"' : ""}><td>${finMedal(x.placement)} ${esc(x.place)}</td><td class="nm">${esc(solo ? (x.players[0]?.name ?? x.team) : x.team)}</td>${solo ? "" : `<td>${x.players.map((p) => esc(p.name)).join(", ")}</td>`}<td class="n">${x.sw}–${x.sl}</td><td class="n"><b>${finPts(x.points)}</b></td></tr>`).join("")}</tbody></table></div>`).join("")}
+    <p class="note" style="margin:8px 0 0">${link}</p></div>`;
+}
+
+function tournamentPanel(t, home, me, upcoming = [], standings = null) {
   if (!t.exists) return homeCards(home, me, upcoming);
   const c = t.config;
   const B = t.brackets ?? [];
@@ -211,6 +233,13 @@ function tournamentPanel(t, home, me, upcoming = []) {
   const waitlist = t.waitlist.filter(inCur);
   const format = curB?.format ? ({ double: "Double elimination (Bo7 grand final, upper bracket starts 1-0)", groups: `Groups (${c.groupSeries === "bo5" ? "Bo5" : c.groupSeries === "bo3" ? "Bo3" : "3-game"} series round robin) → playoffs`, swiss: `Swiss (Bo${c.bestOf?.swiss ?? 3}) → playoffs` }[curB.format] ?? "Single elimination") : "Set after team review";
 
+  // Solo signups and the waitlist arrive highest tier first: show a heading per tier (plain names if no tiers are known).
+  const byTier = (list) => {
+    if (!list.some((p) => p.tier)) return `<div class="names">${list.map(name).join("")}</div>`;
+    const groups = [];
+    for (const p of list) { const k = p.tier ?? "Tier unknown"; const g = groups.find((x) => x.k === k); if (g) g.p.push(p); else groups.push({ k, p: [p] }); }
+    return groups.map((g) => `<div style="margin-bottom:6px"><b>${esc(g.k)}</b> <span class="count">(${g.p.length})</span><div class="names">${g.p.map(name).join("")}</div></div>`).join("");
+  };
   // Before brackets exist, a split event lists signups by level.
   const byLevel = split && !B.length && t.players.length
     ? [...new Set(t.players.map((p) => p.level ?? "Level unknown"))].map((lv) => `<div style="margin-bottom:6px"><b>${esc(lv)}</b> <span class="count">(${t.players.filter((p) => (p.level ?? "Level unknown") === lv).length})</span><div class="names">${t.players.filter((p) => (p.level ?? "Level unknown") === lv).map(name).join("")}</div></div>`).join("")
@@ -218,9 +247,9 @@ function tournamentPanel(t, home, me, upcoming = []) {
 
   return `<div class="panel">
     <div class="row" style="justify-content:space-between"><h2 style="margin:0;font-size:20px">${esc(t.name)}</h2><span class="pill ${STATUS_PILL[t.status] ?? ""}">${STATUS_LABEL[t.status] ?? t.status}</span></div>
+    ${t.status === "complete" && t.eventId ? (standings ? finalStandings(standings, t, me) : `<div class="banner ok" style="margin-top:10px">🏆 Final standings and points are on the <a href="/stats?event=${t.eventId}">event page</a>.</div>`) : ""}
     ${c.description ? `<p style="white-space:pre-line">${esc(c.description)}</p>` : ""}
     ${c.test ? `<div class="banner warn" style="margin-top:10px">TEST EVENT: made-up players, nothing here is saved or counted.</div>` : ""}${c.official === false && !c.test ? `<div class="banner info" style="margin-top:10px">Unofficial event: results don't count toward stats or leaderboards.</div>` : ""}
-    ${t.status === "complete" && t.eventId ? `<div class="banner ok" style="margin-top:10px">🏆 Final standings and points are on the <a href="/stats?event=${t.eventId}">event page</a>.</div>` : ""}
     <div class="box" style="margin-top:10px"><div class="set">
       <span class="k">Mode</span><span class="v">${modeText(c)}</span>
       ${split ? `<span class="k">Brackets</span><span class="v">${c.split === "division" ? "By division" : "By tier"}: ${offered.map(esc).join(", ")}<br><span class="muted" style="font-weight:400">You play at your own level (a team at its highest player's). Small brackets merge with a neighbour.</span></span>` : ""}
@@ -239,8 +268,8 @@ function tournamentPanel(t, home, me, upcoming = []) {
       <tbody>${teams.map((tm) => `<tr${tm.id === t.me?.teamId ? ' class="ready"' : ""}>${bv ? `<td class="n">${seedOf(tm.id) ?? ""}</td>` : ""}<td class="nm">${esc(tm.name)}${tm.removed ? ` <span class="pill bad">removed</span>` : ""}${split && !B.length && tm.level ? ` <span class="pill">${esc(tm.level)}</span>` : ""}</td><td><div class="names">${tm.members.map(name).join("")}</div>${tm.subs?.length ? `<div class="note">${tm.subs.map((x) => `${esc(x.in)} subbed in for ${esc(x.out)}`).join(" · ")}</div>` : ""}</td></tr>`).join("")}</tbody>
     </table></div></div>` : ""}
     ${t.players.length || !t.teams.length ? `<div class="box"><h3>${t.status === "team_review" ? "Not on a team yet" : "Signed up"} <span class="count">(${t.players.length})</span></h3>
-      ${byLevel ?? (t.players.length ? `<div class="names">${t.players.map(name).join("")}</div>` : `<p class="muted" style="margin:0">Nobody yet.</p>`)}</div>` : ""}
-    ${waitlist.length ? `<div class="box"><h3>Waitlist <span class="count">(${waitlist.length})</span></h3><div class="names">${waitlist.map(name).join("")}</div></div>` : ""}
+      ${byLevel ?? (t.players.length ? byTier(t.players) : `<p class="muted" style="margin:0">Nobody yet.</p>`)}</div>` : ""}
+    ${waitlist.length ? `<div class="box"><h3>Waitlist <span class="count">(${waitlist.length})</span></h3>${byTier(waitlist)}</div>` : ""}
   </div>`;
 }
 
@@ -265,7 +294,11 @@ async function load() {
   lastStatus = t.exists ? t.status : null;
   $("sub").textContent = t.exists ? t.name : "";
   $("side").innerHTML = identityBox(me) + (t.exists ? actionBoxes(t) : "");
-  $("tournament").innerHTML = (t.exists ? upcomingBlock(upcoming) : "") + tournamentPanel(t, home, me, upcoming);
+  if (t.exists && t.status === "complete" && t.eventId) {
+    if (FINAL.id !== t.eventId || !FINAL.data) FINAL = { id: t.eventId, data: await api(`/api/stats/archive/${t.eventId}`).catch(() => null) };
+  } else FINAL = { id: null, data: null };
+  $("tournament").innerHTML = (t.exists ? upcomingBlock(upcoming) : "") + tournamentPanel(t, home, me, upcoming, FINAL.data);
+  markUpdated();
   document.querySelectorAll("details.upc").forEach((d) => d.addEventListener("toggle", () => { const id = Number(d.dataset.uid); if (d.open) UP_OPEN.add(id); else UP_OPEN.delete(id); }));
 
   if ($("confirmLink")) $("confirmLink").onclick = async (e) => {
@@ -306,4 +339,5 @@ async function load() {
 }
 
 load();
+refreshBar(() => load());
 autoRefresh(load, () => !LIVE_STATUSES.includes(lastStatus), () => 60000); // everyone, every minute while an event is live

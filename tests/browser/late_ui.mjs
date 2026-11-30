@@ -38,6 +38,13 @@ let pg = await page(A, "/admin");
 let t = await text(pg);
 ok(!/Check-in/.test(t) && /Signups closed/.test(t) && /Start team review/.test(t), "steps: no check-in stage, next is Start team review", t.slice(0, 300));
 ok(/Add a late player or team/.test(t) && /Signups are closed. Players can still withdraw/.test(t), "late-add box and the signups-closed note");
+// a player who isn't signed up sees why, and is told to ask staff to add them by hand
+asPlayers(true);
+const np = await page(mint("997000000000000013"), "/", 420);
+const ntxt = await np.evaluate(() => document.body.innerText);
+ok(/Signups are closed/.test(ntxt) && /Contact an Events Committee member or an Admin in the RSC Discord to be added manually/.test(ntxt), "unsigned player: blocked reason plus the ask-staff notice", ntxt.slice(0, 400));
+await np.screenshot({ path: `${OUT}/late-notice.png`, fullPage: true });
+asPlayers(false);
 await pg.type("#addRsc", "TEST013"); await pg.click("#addPlayer"); await settle();
 ok((await api("GET", "/api/tournament")).players.some((p) => p.rscId === "TEST013"), "late player added from the box");
 await pg.click('[data-status="team_review"]'); await settle();

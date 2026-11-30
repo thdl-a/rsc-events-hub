@@ -30,6 +30,28 @@ async function api(path, method = "GET", body) {
 }
 
 /**
+ * A "Last updated 8:41:05 PM · Refresh" bar above the page, so people don't have to guess whether
+ * what they see is current. Call markUpdated() after every successful load.
+ */
+function refreshBar(load) {
+  const main = document.querySelector("main");
+  if (!main || $("refreshBar")) return;
+  const bar = document.createElement("div");
+  bar.id = "refreshBar"; bar.className = "refreshBar"; bar.hidden = true; // shown after the first successful load
+  bar.innerHTML = `<span class="muted" id="updatedAt" aria-live="polite"></span><button type="button" id="refreshBtn">↻ Refresh</button>`;
+  main.before(bar);
+  $("refreshBtn").onclick = async () => {
+    const b = $("refreshBtn"); b.disabled = true; b.textContent = "Refreshing…";
+    try { await load(); } catch { /* the page shows its own errors */ } finally { b.disabled = false; b.textContent = "↻ Refresh"; }
+  };
+}
+function markUpdated() {
+  const bar = $("refreshBar"); if (!bar) return;
+  bar.hidden = false;
+  $("updatedAt").textContent = "Last updated " + new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
+}
+
+/**
  * Re-run a page's load() every `every()` ms (default 30 s; the player and Admin pages use 1 min) while the tab is visible, so signups, reports and bracket moves show up without a reload.
  * Never while someone is typing in a field, and `skip()` can hold it back (an open editor, a page that has nothing live).
  */

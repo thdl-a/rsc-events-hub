@@ -35,7 +35,7 @@ Members cannot score a series they play in, change the roster of a team they are
 
 ## Getting in and the tabs
 
-1. Open the events site and sign in with Discord. Approve the permission Discord asks for the first time.
+1. Open the events site and sign in with Discord. Approve the permission Discord asks for the first time. A bar near the top of the home and Admin pages shows **Last updated** and a **Refresh** button.
 2. Open the **Admin** page. You will see the tabs below. Members see only Run, Setup, Events, History and Team.
 
 - **Run:** run the current event.
@@ -144,6 +144,8 @@ Staff who sign in while not in the RSC Discord are paused, not deleted, and the 
 If someone outside the RSC Discord ever gets past the join page, tell whoever deploys the site.
 
 ## Players tab: MMR overrides and account links
+
+**Find a player:** type a player name (or an RSC ID) in the **Find a player** box at the top. Both lists below filter as you type. In the Identity links list the search covers every link, not only the latest 200, and also matches a Discord ID. Both lists show the RSC ID in its own column, to the left of the player.
 
 ### Add an MMR override
 

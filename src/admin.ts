@@ -317,10 +317,21 @@ async function route(req: Request, db: D1Database, session: Session, role: Role,
 
   // --- Manual identity links ---
   if (path === "/api/admin/links" && req.method === "GET") {
-    const { results } = await db.prepare("SELECT discord_id AS discordId, rsc_id AS rscId, linked_by AS linkedBy FROM links ORDER BY linked_at DESC LIMIT 200").all<{ discordId: string; rscId: string; linkedBy: string | null }>();
     let names = new Map<string, string>();
     try { names = new Map((await loadMms(db)).map((p) => [p.rscId, p.name])); } catch { /* sheet unavailable */ }
-    return json({ links: results.map((r) => ({ ...r, name: names.get(r.rscId) ?? null, manual: !!r.linkedBy })) });
+    // ?q= searches every link (not just the latest 200) by player name, RSC ID or Discord ID.
+    const q = (new URL(req.url).searchParams.get("q") ?? "").trim().toLowerCase().slice(0, 64);
+    const cols = "SELECT discord_id AS discordId, rsc_id AS rscId, linked_by AS linkedBy FROM links";
+    let rows: { discordId: string; rscId: string; linkedBy: string | null }[];
+    if (q) {
+      const ids = [...names].filter(([id, name]) => id.toLowerCase().includes(q) || name.toLowerCase().includes(q)).map(([id]) => id).slice(0, 500);
+      // One JSON array instead of an IN (?, ?, …) list: D1 caps bound parameters at 100.
+      rows = (await db.prepare(`${cols} WHERE rsc_id IN (SELECT value FROM json_each(?1)) OR lower(rsc_id) LIKE ?2 ESCAPE '\\' OR discord_id LIKE ?2 ESCAPE '\\' ORDER BY linked_at DESC LIMIT 200`)
+        .bind(JSON.stringify(ids), `%${q.replace(/[\\%_]/g, "\\$&")}%`).all<{ discordId: string; rscId: string; linkedBy: string | null }>()).results;
+    } else {
+      rows = (await db.prepare(`${cols} ORDER BY linked_at DESC LIMIT 200`).all<{ discordId: string; rscId: string; linkedBy: string | null }>()).results;
+    }
+    return json({ links: rows.map((r) => ({ ...r, name: names.get(r.rscId) ?? null, manual: !!r.linkedBy })) });
   }
 
   if (path === "/api/admin/links" && req.method === "POST") {

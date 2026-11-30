@@ -341,8 +341,22 @@ async function buildView(db: D1Database, t: TournamentRow, discordId: string | n
       ...(isAdmin && info ? info.out.get(tid) : {}),
     };
   });
-  const players = signups.filter((s) => s.status === "signed_up" && !onTeam.has(s.rscId)).map((s) => person(s.rscId, soloPlace(s.rscId)));
-  const waitlist = signups.filter((s) => s.status === "waitlist").map((s) => person(s.rscId, soloPlace(s.rscId)));
+  // Solo signups and the waitlist are listed highest tier first. Everyone sees the tier name (never MMR or RSC ID).
+  const soloIds = signups.filter((s) => s.status === "signed_up" && !onTeam.has(s.rscId)).map((s) => s.rscId);
+  const waitIds = signups.filter((s) => s.status === "waitlist").map((s) => s.rscId);
+  let tierOf = (id: string): string | null => rating(id)?.tier ?? null;
+  let tierList = info?.order ?? [];
+  if (!info && (soloIds.length || waitIds.length)) {
+    try {
+      const [r, o] = await Promise.all([getRatings(db, [...soloIds, ...waitIds]), tierOrder(db)]);
+      tierOf = (id) => r.get(id)?.tier ?? null; tierList = o;
+    } catch { /* sheet down: listed without tiers */ }
+  }
+  const tierRank = (id: string) => { const i = idx(tierList, tierOf(id)); return i < 0 ? tierList.length : i; };
+  const byTier = (ids: string[]) => [...ids].sort((a, b) => tierRank(a) - tierRank(b) || nm(a).localeCompare(nm(b)));
+  const listed = (ids: string[]) => byTier(ids).map((id) => person(id, { ...soloPlace(id), tier: tierOf(id) }));
+  const players = listed(soloIds);
+  const waitlist = listed(waitIds);
   const dropped = isAdmin ? signups.filter((s) => s.status === "dropped").map((s) => person(s.rscId)) : undefined;
   const active = signups.filter((s) => s.status === "signed_up");
 

@@ -5,6 +5,12 @@
 First release candidate.
 
 ### Player home
+- The signed-up and waitlist lists are grouped by tier, highest first, for everyone (the tier name only, never MMR or RSC ID).
+- A finished event shows its full final standings and points at the top of the home page, in larger type, until the event is cleared.
+- A "Last updated · Refresh" bar on the home and Admin pages; the player page now refreshes every minute (was two).
+- A player who can't sign up is told to contact an Events Committee member or an Admin to be added by hand.
+- The footer's "modmail" is a link to the modmail bot.
+- Admin, Players tab: RSC ID is its own column left of the player, and a search box (name or RSC ID) filters both lists; the links search covers every link.
 - When no event is running, the home page shows the last event's champions, your own season card (rank, points, events, best finish), the season top 5 with the all-time title leader, and a short "How events work" guide.
 
 ### Upcoming events
