@@ -1,8 +1,11 @@
 // Admin page. Heads: Run · Setup · Events · History · Players · Team · Admin · Audit log. Committee members: Run · Setup · Events · History · Team.
 const ALL_TABS = [["run", "Run"], ["setup", "Setup"], ["events", "Events"], ["history", "History"], ["players", "Players"], ["team", "Team"], ["season", "Admin"], ["audit", "Audit log"]];
 const MEMBER_TABS = ["run", "setup", "events", "history", "team"];
-const ROLE_LABEL = { head: "Admin / Committee Head", member: "Events Committee Member" };
-let ROLE = "head";
+const ROLE_LABEL = { admin: "Admin", head: "Events Committee Head", member: "Events Committee Member" };
+/** Events Committee Head or Admin: everything about events. Admin only: the site itself (see the server's ADMIN_ONLY). */
+const isHead = () => ROLE === "admin" || ROLE === "head";
+const isAdminRole = () => ROLE === "admin";
+let ROLE = "member";
 let TABS = ALL_TABS;
 let ME_ID = null;
 const TAB_KEY = "rscev_admintab";
@@ -170,8 +173,8 @@ function runTab(t) {
     <ol class="steps" style="margin-top:10px">${STEPS.map((s, i) => `<li class="${i === idx ? "on" : i < idx ? "past" : ""}">${STATUS_LABEL[s]}</li>`).join("")}</ol>
     <div class="row">
       ${next ? `<button class="primary" data-status="${next}">${NEXT_LABEL[next]}${next === "live" && multi ? "s" : ""} →</button>` : ""}
-      ${back && !(t.status === "complete" && ROLE !== "head") ? `<button data-status="${back}">← Back to ${STATUS_LABEL[back]}</button>` : ""}
-      ${t.status === "draft" && ROLE === "head" ? `<button class="link danger" id="delT">Delete draft</button>` : ""}
+      ${back && !(t.status === "complete" && !isHead()) ? `<button data-status="${back}">← Back to ${STATUS_LABEL[back]}</button>` : ""}
+      ${t.status === "draft" && isHead() ? `<button class="link danger" id="delT">Delete draft</button>` : ""}
       ${t.status === "complete" && t.eventId ? `<a class="btn" href="/api/admin/events/${t.eventId}/export">Export .xlsx</a>` : ""}
       ${t.status === "complete" || c.test ? `<button class="danger" id="clearT">${c.test ? "Clear test event" : "Clear tournament…"}</button>` : ""}
     </div>
@@ -308,7 +311,7 @@ const roleRow = (r = { id: "", label: "" }) => `<div class="row upRoleRow" style
 function eventsTab(up, t) {
   if (!up) return `<div class="box loading">Loading…</div>`;
   if (up.loadError) return `<div class="banner bad">Couldn't load upcoming events: ${esc(up.loadError)}</div><p class="note">The other tabs still work. If this follows a deploy, check that the database migration ran (docs/deploy.md).</p>`;
-  const head = ROLE === "head";
+  const head = isHead();
   const conn = up.connection;
   const cur = UP_EDIT ? up.events.find((e) => e.id === UP_EDIT && e.status === "scheduled") : null;
   if (UP_EDIT && !cur) UP_EDIT = null;
@@ -368,7 +371,7 @@ function eventsTab(up, t) {
 }
 
 function historyTab(h) {
-  const head = ROLE === "head";
+  const head = isHead();
   const P = h.points;
   const num = (id, v) => `<input id="${id}" type="number" min="0" value="${v}" style="width:6rem">`;
   const f = (label, input) => `<label class="field"><span>${label}</span>${input}</label>`;
@@ -378,7 +381,7 @@ function historyTab(h) {
         <td><a href="/stats?season=${s.number}">Leaderboard</a></td>
         <td class="acts">${!head ? "" : `${s.current ? "" : `<button class="link" data-scur="${s.id}">Make current</button>`}<button class="link" data-sren="${s.id}" data-name="${esc(s.name)}">Rename</button>${!s.current && !n ? `<button class="link danger" data-sdel="${s.id}">Delete</button>` : ""}`}</td></tr>`; }).join("")}
     </tbody></table></div>
-    ${!head ? `<p class="note">Seasons, points and archived events are managed by an Admin / Committee Head. You can mark an event official or unofficial.</p>` : `<div class="row" style="margin-top:8px"><input id="sNum" type="number" min="1" placeholder="Number" aria-label="Season number" style="width:7rem"><input id="sName" placeholder="Name (optional)" aria-label="Season name"><label><input type="checkbox" id="sCur" checked> Make current</label><button class="primary" id="addSeason">Add season</button></div>
+    ${!head ? `<p class="note">Seasons, points and archived events are managed by an Events Committee Head or an Admin. You can mark an event official or unofficial.</p>` : `<div class="row" style="margin-top:8px"><input id="sNum" type="number" min="1" placeholder="Number" aria-label="Season number" style="width:7rem"><input id="sName" placeholder="Name (optional)" aria-label="Season name"><label><input type="checkbox" id="sCur" checked> Make current</label><button class="primary" id="addSeason">Add season</button></div>
     <p class="note">New tournaments default to the current season and the next event number. Change them in Setup if needed. Event counts include official events only.</p>
     <div class="banner" id="seasonMsg"></div>`}</div>
   <div class="box"><h3>Points</h3>
@@ -453,32 +456,39 @@ function playersTab(settings, overrides, links) {
 }
 
 function teamTab(admins, guildCheck) {
-  const head = ROLE === "head";
+  const head = isHead(), admin = isAdminRole();
+  // Who I may manage: an Admin manages everyone (but not their own role, nor a protected account's);
+  // an Events Committee Head manages committee members only. The server enforces the same rules.
+  const canManage = (a) => !a.protected && (admin || a.role === "member");
+  const canChangeRole = (a) => admin && !a.protected && a.discordId !== ME_ID;
+  const roleChoices = admin ? Object.entries(ROLE_LABEL) : [["member", ROLE_LABEL.member]];
   const day = (s) => (s ? new Date(s.replace(" ", "T") + "Z").toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" }) : "—");
   const paused = admins.filter((a) => a.pausedAt);
-  const roleSel = (id, cur) => `<select id="${id}" aria-label="Role">${Object.entries(ROLE_LABEL).map(([v, l]) => `<option value="${v}" ${v === cur ? "selected" : ""}>${l}</option>`).join("")}</select>`;
+  const roleSel = (id, cur) => `<select id="${id}" aria-label="Role">${roleChoices.map(([v, l]) => `<option value="${v}" ${v === cur ? "selected" : ""}>${l}</option>`).join("")}</select>`;
   return `<div class="box"><h3>Team <span class="count">(${admins.length})</span></h3>
-    ${paused.length ? `<div class="banner warn">${paused.length} staff ${paused.length === 1 ? "member is" : "members are"} paused: they signed in while not in the RSC Discord. ${head ? "Restore them if they're still staff, or remove them." : "An Events Committee Head or an RSC Admin can restore or remove them."}</div>` : ""}
+    ${paused.length ? `<div class="banner warn">${paused.length} staff ${paused.length === 1 ? "member is" : "members are"} paused: they signed in while not in the RSC Discord. ${head ? `Restore them if they're still staff, or remove them.${admin ? "" : " (Paused Heads and Admins can only be restored by an Admin.)"}` : "An Events Committee Head or an Admin can restore or remove them."}</div>` : ""}
     <div class="scroll"><table><thead><tr><th>Discord ID</th><th>User</th><th>Role</th>${guildCheck ? "<th>In server</th>" : ""}${head ? "<th></th>" : ""}</tr></thead><tbody>
       ${admins.map((a) => `<tr class="${a.pausedAt ? "flag" : ""}"><td>${esc(a.discordId)}</td><td>${esc(a.label ?? "")}${a.pausedAt ? `<br><span class="issues">Paused: not in server since ${day(a.pausedAt)}</span>` : ""}</td>
-        <td>${head && !a.protected ? `<select data-role="${esc(a.discordId)}" aria-label="Role">${Object.entries(ROLE_LABEL).map(([v, l]) => `<option value="${v}" ${v === a.role ? "selected" : ""}>${l}</option>`).join("")}</select>` : esc(ROLE_LABEL[a.role] ?? a.role)}</td>
+        <td>${canChangeRole(a) ? `<select data-role="${esc(a.discordId)}" aria-label="Role">${Object.entries(ROLE_LABEL).map(([v, l]) => `<option value="${v}" ${v === a.role ? "selected" : ""}>${l}</option>`).join("")}</select>` : esc(ROLE_LABEL[a.role] ?? a.role)}</td>
         ${guildCheck ? `<td class="muted">${a.pausedAt ? "No" : a.lastSeen ? `Yes · ${day(a.lastSeen)}` : "Not checked yet"}</td>` : ""}
-        ${head ? `<td class="n">${a.pausedAt ? `<button class="link" data-restore="${esc(a.discordId)}">Restore</button> ` : ""}${a.protected ? `<span class="pill">protected</span>` : `<button class="link danger" data-del="${esc(a.discordId)}">${a.pausedAt ? "Remove" : "remove"}</button>`}</td>` : ""}</tr>`).join("")}
+        ${head ? `<td class="n">${a.protected ? `<span class="pill">protected</span>` : canManage(a) ? `${a.pausedAt ? `<button class="link" data-restore="${esc(a.discordId)}">Restore</button> ` : ""}<button class="link danger" data-del="${esc(a.discordId)}">${a.pausedAt ? "Remove" : "remove"}</button>` : ""}</td>` : ""}</tr>`).join("")}
     </tbody></table></div>
     ${head ? `<div class="row" style="margin-top:8px"><input id="newId" placeholder="Discord user ID" inputmode="numeric" aria-label="Discord user ID"><input id="newLabel" placeholder="User (optional)" aria-label="User">${roleSel("newRole", "member")}<button class="primary" id="addAdmin">Add</button></div>
-    <p class="note">Discord → Settings → Advanced → Developer Mode, then right-click a user → Copy User ID.</p>
-    <p class="note"><b>Admin / Committee Head</b>: everything. <b>Events Committee Member</b>: set up, run and report events, and clear a finished tournament. Members can't change the Contracts sheet, tier order, MMR overrides, identity links, seasons, points or archived events, can't delete a tournament, can't add or remove staff, and can't enter results for a series they're playing in.</p>
-    <div class="banner" id="adminMsg"></div>` : `<p class="note">Only an Admin / Committee Head can add or remove people.</p>`}</div>`;
+    <p class="note">Discord → Settings → Advanced → Developer Mode, then right-click a user → Copy User ID.</p>` : ""}
+    <p class="note"><b>Admin</b>: everything, including the site itself (maintenance mode, Contracts sheet, tier order), who the Admins and Heads are, and clearing the audit log.
+      <b>Events Committee Head</b>: everything about events: runs and deletes events, seasons, points and archived events, MMR overrides and identity links, Discord announcement settings, committee members, and the audit log (view only).
+      <b>Events Committee Member</b>: sets up, runs and reports events, and clears a finished tournament; can't enter results for a series they're playing in.</p>
+    ${head ? `<div class="banner" id="adminMsg"></div>` : `<p class="note">Only an Events Committee Head or an Admin can add or remove people.</p>`}</div>`;
 }
 
 function auditTab(rows) {
-  return `<div class="box"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Audit log</h3>${rows.length ? `<button class="danger" id="clearAudit">Clear log</button>` : ""}</div>
+  return `<div class="box"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Audit log</h3>${rows.length && isAdminRole() ? `<button class="danger" id="clearAudit">Clear log</button>` : ""}</div>
     <div class="banner" id="auditMsg"></div>
     ${rows.length ? `<div class="scroll"><table><thead><tr><th>When</th><th>Who</th><th>Role</th><th>Action</th><th>Detail</th></tr></thead><tbody id="auditBody">${auditRows(rows)}</tbody></table></div>
     ${rows.length >= 100 ? `<div class="row" style="margin-top:8px"><button id="moreAudit" data-before="${rows[rows.length - 1].id}">Load older</button></div>` : ""}` : `<p class="muted">Nothing recorded yet.</p>`}
     <p class="note">Every change made from the admin page is recorded: results, settings, status changes, clears and staff changes.</p></div>`;
 }
-const auditRows = (rows) => rows.map((r) => `<tr><td class="muted">${new Date(r.at.replace(" ", "T") + "Z").toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</td><td>${esc(r.name ?? r.discordId)}</td><td class="muted">${r.role === "head" ? "Admin" : "Member"}</td><td>${esc(r.action)}</td><td>${esc(r.detail ?? "")}</td></tr>`).join("");
+const auditRows = (rows) => rows.map((r) => `<tr><td class="muted">${new Date(r.at.replace(" ", "T") + "Z").toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</td><td>${esc(r.name ?? r.discordId)}</td><td class="muted">${({ admin: "Admin", head: "Head", member: "Member" })[r.role] ?? esc(r.role)}</td><td>${esc(r.action)}</td><td>${esc(r.detail ?? "")}</td></tr>`).join("");
 
 let lastStatus = null;
 async function load() {
@@ -488,12 +498,13 @@ async function load() {
   if (gatePage(me)) { $("tabs").innerHTML = ""; return (app.innerHTML = gatePage(me)); }
   if (!me.loggedIn) { $("tabs").innerHTML = ""; return (app.innerHTML = `<div class="box"><p>Sign in to continue.</p><a class="btn primary" href="/auth/login">Sign in with Discord</a></div>`); }
   if (!me.isAdmin) { $("tabs").innerHTML = ""; return (app.innerHTML = me.staffPaused ? `<div class="banner warn">Your staff access was paused because you weren't in the RSC Discord when you signed in. Ask an Events Committee Head or an RSC Admin to restore it.</div>` : `<div class="banner bad">Staff only.</div>`); }
-  ROLE = me.role === "member" ? "member" : "head";
+  ROLE = ["admin", "head", "member"].includes(me.role) ? me.role : "member";
   ME_ID = me.discordId ?? null;
-  TABS = ROLE === "head" ? ALL_TABS : ALL_TABS.filter(([k]) => MEMBER_TABS.includes(k));
+  // Admin: every tab. Events Committee Head: every tab except Admin (site settings). Member: the event tabs.
+  TABS = isAdminRole() ? ALL_TABS : isHead() ? ALL_TABS.filter(([k]) => k !== "season") : ALL_TABS.filter(([k]) => MEMBER_TABS.includes(k));
   if (tab === "admins") tab = "team";
 
-  const head = ROLE === "head";
+  const head = isHead();
   const [settings, { admins, guildCheck }, t, ov, lk, hist, audit, up] = await Promise.all([
     api("/api/admin/settings"), api("/api/admin/admins"), api("/api/tournament"),
     head ? api("/api/admin/overrides") : { overrides: [] }, head ? api("/api/admin/links" + (tab === "players" && PL_Q ? `?q=${encodeURIComponent(PL_Q)}` : "")) : { links: [] },
@@ -892,7 +903,7 @@ async function load() {
     if (r.entries.length < 100) b.remove(); else b.dataset.before = r.entries[r.entries.length - 1].id;
   });
   document.querySelectorAll("[data-restore]").forEach((b) => (b.onclick = guard("adminMsg", async () => { if (!confirm("Restore this person's staff access?")) throw new Error("Cancelled."); await api(`/api/admin/admins/${b.dataset.restore}/restore`, "POST"); }, "Staff access restored.")));
-  document.querySelectorAll("[data-del]").forEach((b) => (b.onclick = guard("adminMsg", async () => { if (!confirm("Remove this admin?")) throw new Error("Cancelled."); await api(`/api/admin/admins/${b.dataset.del}`, "DELETE"); }, "Admin removed.")));
+  document.querySelectorAll("[data-del]").forEach((b) => (b.onclick = guard("adminMsg", async () => { if (!confirm("Remove this person from staff?")) throw new Error("Cancelled."); await api(`/api/admin/admins/${b.dataset.del}`, "DELETE"); }, "Removed from staff.")));
 }
 
 load();

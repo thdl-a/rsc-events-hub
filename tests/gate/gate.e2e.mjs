@@ -22,11 +22,11 @@ async function login(id, mem, { scope, name, error, keepConsent } = {}) {
   const sess = cookies.find((c) => c.startsWith("session=") && !c.startsWith("session=;"))?.split(";")[0] ?? null;
   return { askedScope: loc.searchParams.get("scope"), prompt: loc.searchParams.get("prompt"), to: cr.headers.get("location"), session: sess };
 }
-const HEAD = "998000000000000001", H2 = "998000000000000002", MEM = "998000000000000003", PROT = "998000000000000004", P1 = "993000000000000901";
+const HEAD = "998000000000000001", H2 = "998000000000000002", MEM = "998000000000000003", PROT = "998000000000000004", ECH = "998000000000000005", P1 = "993000000000000901";
 sql(`DELETE FROM audit_log; UPDATE settings SET discord_guild_home = NULL;
-  DELETE FROM admins WHERE discord_id != '${HEAD}'; UPDATE admins SET protected = 0, paused_at = NULL, last_seen = NULL, role = 'head';
-  INSERT INTO admins (discord_id, label, role) VALUES ('${H2}','h2','head'), ('${MEM}','mem','member');
-  INSERT INTO admins (discord_id, label, role, protected) VALUES ('${PROT}','prot','head',1)`);
+  DELETE FROM admins WHERE discord_id != '${HEAD}'; UPDATE admins SET protected = 0, paused_at = NULL, last_seen = NULL, role = 'admin';
+  INSERT INTO admins (discord_id, label, role) VALUES ('${H2}','h2','admin'), ('${ECH}','ech','head'), ('${MEM}','mem','member');
+  INSERT INTO admins (discord_id, label, role, protected) VALUES ('${PROT}','prot','admin',1)`);
 
 // ---------- check off: unchanged ----------
 let L = await login(P1, "not");
@@ -125,15 +125,17 @@ ok((await call(head, "POST", `/api/admin/admins/${MEM}/restore`)).status === 400
 ok(!!sql(`SELECT last_seen s FROM admins WHERE discord_id='${MEM}'`)[0].s, "In server: last confirmed time recorded");
 L = await login(PROT, "not");
 ok(sql(`SELECT paused_at p FROM admins WHERE discord_id='${PROT}'`)[0].p === null && (await call(L.session, "GET", "/api/me")).gate === "guest", "protected staff: never paused, but still blocked while out of the server");
-// last active head is never paused
+// the last active Admin is never paused (an Events Committee Head has no such exemption)
 sql(`UPDATE admins SET paused_at = datetime('now') WHERE discord_id IN ('${HEAD}','${PROT}')`);
 L = await login(H2, "not");
-ok(sql(`SELECT paused_at p FROM admins WHERE discord_id='${H2}'`)[0].p === null, "the last active head is never paused");
+ok(sql(`SELECT paused_at p FROM admins WHERE discord_id='${H2}'`)[0].p === null, "the last active Admin is never paused");
 sql(`UPDATE admins SET paused_at = NULL WHERE discord_id IN ('${HEAD}','${PROT}')`);
 L = await login(H2, "not");
-ok(!!sql(`SELECT paused_at p FROM admins WHERE discord_id='${H2}'`)[0].p, "a head with other active heads is paused");
+ok(!!sql(`SELECT paused_at p FROM admins WHERE discord_id='${H2}'`)[0].p, "an Admin with other active Admins is paused");
 r = await call(head, "DELETE", `/api/admin/admins/${H2}`);
-ok(r.status === 200, "head removes a paused head", r);
+ok(r.status === 200, "an Admin removes a paused Admin", r);
+L = await login(ECH, "not");
+ok(!!sql(`SELECT paused_at p FROM admins WHERE discord_id='${ECH}'`)[0].p, "an Events Committee Head not in the server is paused, even as the only Head");
 r = await call(head, "POST", "/api/admin/admins", { discordId: MEM, role: "head" });
 ok(r.status === 200, "role change still works");
 

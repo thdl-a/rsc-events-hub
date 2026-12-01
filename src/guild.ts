@@ -58,7 +58,7 @@ export const GATE_MESSAGE: Record<Exclude<Gate, "ok">, string> = {
 /**
  * Staff bookkeeping at sign-in (only when a membership answer came back).
  * In the server: note when they were last confirmed. Not in the server: pause their staff access (kept, not deleted),
- * except protected staff and the last active Head, so the site can never be left without someone who can restore access.
+ * except protected staff and the last active Admin, so the site can never be left without someone who can restore access.
  */
 export async function syncStaff(db: D1Database, discordId: string, username: string, member: boolean): Promise<void> {
   const a = await db.prepare("SELECT role, protected, paused_at FROM admins WHERE discord_id = ?").bind(discordId)
@@ -69,9 +69,9 @@ export async function syncStaff(db: D1Database, discordId: string, username: str
     return;
   }
   if (a.protected || a.paused_at) return;
-  if (a.role === "head") {
-    const heads = await db.prepare("SELECT COUNT(*) AS n FROM admins WHERE role = 'head' AND paused_at IS NULL").first<{ n: number }>();
-    if ((heads?.n ?? 0) <= 1) return;
+  if (a.role === "admin") {
+    const admins = await db.prepare("SELECT COUNT(*) AS n FROM admins WHERE role = 'admin' AND paused_at IS NULL").first<{ n: number }>();
+    if ((admins?.n ?? 0) <= 1) return;
   }
   await db.batch([
     db.prepare("UPDATE admins SET paused_at = datetime('now') WHERE discord_id = ?").bind(discordId),

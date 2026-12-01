@@ -10,12 +10,18 @@ import { handleSubAdmin, subTeamId } from "./subs";
 import { handleTestAdmin } from "./testmode";
 import { handleUpcomingAdmin } from "./upcoming";
 
-export type Role = "head" | "member";
-export const ROLE_LABEL: Record<Role, string> = { head: "Admin / Committee Head", member: "Events Committee Member" };
+/**
+ * admin  = the whole site (maintenance mode, Contracts sheet, tier order, who the Admins and Heads are, clearing the audit log).
+ * head   = Events Committee Head: everything about events, history, players and committee members.
+ * member = Events Committee Member: hosts events.
+ */
+export type Role = "admin" | "head" | "member";
+export const ROLE_LABEL: Record<Role, string> = { admin: "Admin", head: "Events Committee Head", member: "Events Committee Member" };
+const ROLES: Role[] = ["admin", "head", "member"];
 
 /** The staff role of a Discord account, or null for everyone else. */
 export async function getRole(db: D1Database, discordId: string): Promise<Role | null> {
-  // Paused staff (signed in while not in the RSC Discord) have no staff access until a Head restores them.
+  // Paused staff (signed in while not in the RSC Discord) have no staff access until a Head or an Admin restores them.
   const r = await db.prepare("SELECT role FROM admins WHERE discord_id = ? AND paused_at IS NULL").bind(discordId).first<{ role: Role }>();
   return r ? r.role : null;
 }
@@ -45,6 +51,14 @@ const MEMBER_OK: [string, RegExp][] = [
   ["POST", /^\/api\/admin\/upcoming\/\d+\/(announce|start|reopen)$/],
 ];
 const memberMay = (method: string, path: string) => MEMBER_OK.some(([m, re]) => m === method && re.test(path));
+
+// What only an Admin may call: changes to the site itself. Staff management is scoped by role inside its routes.
+const ADMIN_ONLY: [string, RegExp][] = [
+  ["PUT", /^\/api\/admin\/settings$/], // maintenance mode, Contracts sheet, tier order
+  ["DELETE", /^\/api\/admin\/audit$/], // clearing the audit log
+];
+const adminOnly = (method: string, path: string) => ADMIN_ONLY.some(([m, re]) => m === method && re.test(path));
+const HEAD_OR_ADMIN = "Only an Events Committee Head or an Admin can do that.";
 
 /** One line for the audit log. */
 async function describe(db: D1Database, method: string, path: string, b: Record<string, unknown> | null, deletedTitle: string | null = null): Promise<{ action: string; detail: string | null }> {
@@ -90,7 +104,7 @@ async function describe(db: D1Database, method: string, path: string, b: Record<
     return { action: "Substituted a player", detail: `${tm?.name ?? "team"}: ${await nm(x.outRsc)} → ${await nm(String(x.inRsc ?? "").toUpperCase())}` };
   }
   if (path.startsWith("/api/admin/review/")) return { action: "Team review change", detail: path.replace("/api/admin/review/", "") };
-  if (path === "/api/admin/admins" && method === "POST") return { action: "Added or changed staff", detail: `${x.discordId} as ${x.role === "member" ? ROLE_LABEL.member : ROLE_LABEL.head}` };
+  if (path === "/api/admin/admins" && method === "POST") return { action: "Added or changed staff", detail: `${x.discordId} as ${ROLE_LABEL[x.role as Role] ?? String(x.role)}` };
   if ((m = path.match(/^\/api\/admin\/admins\/(\d+)\/restore$/))) return { action: "Restored paused staff access", detail: m[1] };
   if ((m = path.match(/^\/api\/admin\/admins\/(\d+)$/))) return { action: "Removed staff", detail: m[1] };
   if (path === "/api/admin/settings") return { action: x.maintenance !== undefined ? ((x.maintenance as { on?: boolean }).on ? "Turned maintenance mode on" : "Turned maintenance mode off") : x.sheetId !== undefined ? "Changed the Contracts sheet" : "Changed the tier order", detail: null };
@@ -157,7 +171,7 @@ export async function handleAdmin(req: Request, db: D1Database, session: Session
   }
 
   if (role === "member") {
-    if (!memberMay(req.method, path)) return json({ error: "Only an Admin / Committee Head can do that." }, 403);
+    if (!memberMay(req.method, path)) return json({ error: HEAD_OR_ADMIN }, 403);
     if (req.method === "DELETE" && path === "/api/admin/tournament") {
       const t = await db.prepare("SELECT status, json_extract(config, '$.test') AS test FROM tournament WHERE id = 1").first<{ status: string; test: number | null }>();
       if (t && t.status !== "complete" && !t.test) return json({ error: "Committee members can clear a finished tournament but not delete one. Ask a Committee Head." }, 403);
@@ -167,7 +181,7 @@ export async function handleAdmin(req: Request, db: D1Database, session: Session
       if (t?.status === "complete" && !t.test) return json({ error: "Reopening a finished tournament deletes its results and history. Ask a Committee Head." }, 403);
     }
     if (req.method === "PUT" && path.startsWith("/api/admin/events/") && Object.keys(body ?? {}).some((k) => k !== "official"))
-      return json({ error: "Only an Admin / Committee Head can edit archived events." }, 403);
+      return json({ error: "Only an Events Committee Head or an Admin can edit archived events." }, 403);
     const sm = path.match(/^\/api\/admin\/series\/(\d+)$/);
     if (sm) {
       // No scoring your own match: a member who is playing in a series can't enter or change its result.
@@ -206,6 +220,8 @@ export async function handleAdmin(req: Request, db: D1Database, session: Session
     }
   }
 
+  if (role !== "admin" && adminOnly(req.method, path)) return json({ error: "Only an Admin can do that." }, 403);
+
   // Read before routing: clearing a test event removes the tournament row.
   const isTest = req.method !== "GET" && !!(await db.prepare("SELECT 1 FROM tournament WHERE json_extract(config, '$.test') = 1").first());
   // A deleted upcoming event is gone by the time the audit line is written, so read its title first.
@@ -223,13 +239,13 @@ export async function handleAdmin(req: Request, db: D1Database, session: Session
 
 async function route(req: Request, db: D1Database, session: Session, role: Role, path: string, extra: AdminExtra): Promise<Response> {
   if (path === "/api/admin/audit" && req.method === "GET") {
-    if (role !== "head") return json({ error: "Only an Admin / Committee Head can do that." }, 403);
+    if (role === "member") return json({ error: HEAD_OR_ADMIN }, 403);
     const before = Number(new URL(req.url).searchParams.get("before")) || Number.MAX_SAFE_INTEGER;
     const { results } = await db.prepare("SELECT id, at, discord_id AS discordId, name, role, action, detail FROM audit_log WHERE id < ? ORDER BY id DESC LIMIT 100").bind(before).all();
     return json({ entries: results });
   }
   if (path === "/api/admin/audit" && req.method === "DELETE") {
-    if (role !== "head") return json({ error: "Only an Admin / Committee Head can do that." }, 403);
+    if (role !== "admin") return json({ error: "Only an Admin can do that." }, 403);
     const n = (await db.prepare("SELECT COUNT(*) AS n FROM audit_log").first<{ n: number }>())?.n ?? 0;
     // Delete and record who did it in one batch, so the log is never left without that entry.
     await db.batch([
@@ -359,13 +375,22 @@ async function route(req: Request, db: D1Database, session: Session, role: Role,
   }
 
   if (path === "/api/admin/admins" && req.method === "GET") {
-    const { results } = await db.prepare("SELECT discord_id AS discordId, label, protected, role, paused_at AS pausedAt, last_seen AS lastSeen FROM admins ORDER BY role = 'member', rowid").all();
+    const { results } = await db.prepare("SELECT discord_id AS discordId, label, protected, role, paused_at AS pausedAt, last_seen AS lastSeen FROM admins ORDER BY CASE role WHEN 'admin' THEN 0 WHEN 'head' THEN 1 ELSE 2 END, rowid").all();
     return json({ admins: results, guildCheck: !!(await guildSettings(db)).active });
   }
 
-  // Restore staff access that was paused because the person signed in while not in the RSC Discord (Heads only).
+  // Staff management. Admins manage everyone. Events Committee Heads manage committee members only: they can't add,
+  // change or remove a Head or an Admin, or make anyone one. Nobody changes their own role, a protected account's role
+  // never changes, and the last active Admin can't be demoted or removed.
+  const target = async (id: string) => db.prepare("SELECT role, protected, paused_at FROM admins WHERE discord_id = ?").bind(id).first<{ role: Role; protected: number; paused_at: string | null }>();
+  const activeAdmins = async () => (await db.prepare("SELECT COUNT(*) AS n FROM admins WHERE role = 'admin' AND paused_at IS NULL").first<{ n: number }>())?.n ?? 0;
+  const ONLY_ADMIN_STAFF = "Only an Admin can add, change or remove Heads and Admins.";
+
+  // Restore staff access that was paused because the person signed in while not in the RSC Discord.
   const rest = path.match(/^\/api\/admin\/admins\/(\d+)\/restore$/);
   if (rest && req.method === "POST") {
+    const tg = await target(rest[1]);
+    if (role !== "admin" && tg && tg.role !== "member") return json({ error: ONLY_ADMIN_STAFF }, 403);
     const r = await db.prepare("UPDATE admins SET paused_at = NULL WHERE discord_id = ? AND paused_at IS NOT NULL").bind(rest[1]).run();
     if (!r.meta.changes) return json({ error: "That staff member isn't paused." }, 400);
     return json({ ok: true });
@@ -373,15 +398,17 @@ async function route(req: Request, db: D1Database, session: Session, role: Role,
 
   if (path === "/api/admin/admins" && req.method === "POST") {
     const body = await readBody<{ discordId?: string; label?: string; role?: string }>(req);
-    const newRole: Role = body?.role === "member" ? "member" : "head";
     const id = String(body?.discordId ?? "").trim();
     if (!/^\d{15,25}$/.test(id)) return json({ error: "Discord ID must be a number (enable Developer Mode, right-click user → Copy User ID)." }, 400);
+    const newRole = ROLES.find((r) => r === body?.role);
+    if (!newRole) return json({ error: "Pick a role: Admin, Events Committee Head or Events Committee Member." }, 400);
     const label = String(body?.label ?? "").trim().slice(0, 60) || null;
-    const existing = await db.prepare("SELECT role, protected, paused_at FROM admins WHERE discord_id = ?").bind(id).first<{ role: Role; protected: number; paused_at: string | null }>();
-    if (existing && existing.role === "head" && newRole === "member" && !existing.paused_at) {
-      if (existing.protected) return json({ error: "This admin is protected and can't be changed to a committee member." }, 400);
-      const heads = await db.prepare("SELECT COUNT(*) AS n FROM admins WHERE role = 'head' AND paused_at IS NULL").first<{ n: number }>();
-      if ((heads?.n ?? 0) <= 1) return json({ error: "Can't demote the last Admin / Committee Head." }, 400);
+    const existing = await target(id);
+    if (role !== "admin" && (newRole !== "member" || (existing && existing.role !== "member"))) return json({ error: ONLY_ADMIN_STAFF }, 403);
+    if (existing && existing.role !== newRole) {
+      if (id === session.discordId) return json({ error: "You can't change your own role. Ask an Admin." }, 400);
+      if (existing.protected) return json({ error: "This account is protected: its role can't be changed." }, 400);
+      if (existing.role === "admin" && !existing.paused_at && (await activeAdmins()) <= 1) return json({ error: "Can't demote the last Admin." }, 400);
     }
     await db.prepare("INSERT INTO admins (discord_id, label, role) VALUES (?, ?, ?) ON CONFLICT(discord_id) DO UPDATE SET label = COALESCE(excluded.label, admins.label), role = excluded.role").bind(id, label, newRole).run();
     return json({ ok: true });
@@ -389,10 +416,10 @@ async function route(req: Request, db: D1Database, session: Session, role: Role,
 
   const del = path.match(/^\/api\/admin\/admins\/(\d+)$/);
   if (del && req.method === "DELETE") {
-    const target = await db.prepare("SELECT protected, role, paused_at FROM admins WHERE discord_id = ?").bind(del[1]).first<{ protected: number; role: Role; paused_at: string | null }>();
-    if (target?.protected) return json({ error: "This admin is protected and can't be removed." }, 400);
-    const count = await db.prepare("SELECT COUNT(*) AS n FROM admins WHERE role = 'head' AND paused_at IS NULL").first<{ n: number }>();
-    if (target?.role === "head" && !target.paused_at && (count?.n ?? 0) <= 1) return json({ error: "Can't remove the last Admin / Committee Head." }, 400);
+    const tg = await target(del[1]);
+    if (tg?.protected) return json({ error: "This account is protected and can't be removed." }, 400);
+    if (role !== "admin" && tg && tg.role !== "member") return json({ error: ONLY_ADMIN_STAFF }, 403);
+    if (tg?.role === "admin" && !tg.paused_at && (await activeAdmins()) <= 1) return json({ error: "Can't remove the last Admin." }, 400);
     await db.prepare("DELETE FROM admins WHERE discord_id = ?").bind(del[1]).run();
     return json({ ok: true });
   }

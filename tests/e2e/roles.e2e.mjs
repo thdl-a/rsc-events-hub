@@ -84,10 +84,10 @@ let r = await call(A, "POST", "/api/admin/admins", { discordId: MEMBER2, label: 
 ok(r.ok, "head adds a committee member");
 ok((await call(A, "POST", "/api/admin/admins", { discordId: memberPlayer.d, label: "Member Player", role: "member" })).ok, "head adds a second member (who is also a player)");
 let team = await call(M, "GET", "/api/admin/admins");
-ok(team.admins.length === 3 && team.admins.find((a) => a.discordId === MEMBER2).role === "member" && team.admins[0].role === "head", "members can see who has which role", team);
+ok(team.admins.length === 3 && team.admins.find((a) => a.discordId === MEMBER2).role === "member" && team.admins[0].role === "admin", "members can see who has which role", team);
 const me = await call(M, "GET", "/api/me");
 ok(me.isAdmin && me.role === "member", "/api/me: role member", me);
-ok((await call(A, "GET", "/api/me")).role === "head", "/api/me: role head");
+ok((await call(A, "GET", "/api/me")).role === "admin", "/api/me: role admin");
 ok((await call("", "GET", "/api/admin/admins")).status === 401, "signed out: 401");
 ok((await call(people[5].c, "GET", "/api/admin/admins")).status === 403, "non-staff: 403");
 
@@ -196,14 +196,14 @@ ok((await call(A, "GET", "/api/admin/audit")).entries.length === n0, "...and the
 r = await call(A, "DELETE", "/api/admin/audit");
 ok(r.ok && r.cleared === n0, "admin clears the audit log", r);
 { const e = (await call(A, "GET", "/api/admin/audit")).entries;
-  ok(e.length === 1 && e[0].action === "Cleared the audit log" && e[0].role === "head" && e[0].detail === `${n0} entries deleted`, "one entry left: who cleared it and how many", e); }
+  ok(e.length === 1 && e[0].action === "Cleared the audit log" && e[0].role === "admin" && e[0].detail === `${n0} entries deleted`, "one entry left: who cleared it and how many", e); }
 
 // ===== staff management rules =====
 ok((await call(A, "POST", "/api/admin/admins", { discordId: MEMBER2, role: "head" })).ok, "head promotes a member");
 ok((await call(A, "GET", "/api/admin/admins")).admins.find((a) => a.discordId === MEMBER2).role === "head" && (await call(M, "GET", "/api/admin/overrides")).overrides, "…who then has head access");
 ok((await call(A, "POST", "/api/admin/admins", { discordId: MEMBER2, role: "member" })).ok, "head demotes them again");
 r = await call(A, "POST", "/api/admin/admins", { discordId: "998000000000000001", role: "member" });
-ok(r.status === 400, "can't demote the last head", r);
+ok(r.status === 400, "can't change your own role", r);
 sql("UPDATE admins SET protected = 1 WHERE discord_id = '" + MEMBER2 + "'");
 await call(A, "POST", "/api/admin/admins", { discordId: HEAD2, role: "head" });
 r = await call(A, "POST", "/api/admin/admins", { discordId: HEAD2, role: "member" });
@@ -216,7 +216,7 @@ ok(r.status === 400, "a protected admin can't be removed", r);
 sql("UPDATE admins SET protected = 0, role = 'member' WHERE discord_id = '" + MEMBER2 + "'");
 ok((await call(A, "DELETE", `/api/admin/admins/${memberPlayer.d}`)).ok && (await call(A, "DELETE", `/api/admin/admins/${MEMBER2}`)).ok && (await call(A, "DELETE", `/api/admin/admins/${HEAD2}`)).ok, "head removes members");
 r = await call(A, "DELETE", "/api/admin/admins/998000000000000001");
-ok(r.status === 400, "can't remove the last head", r);
+ok(r.status === 400, "a protected Admin can't be removed (not even by themselves)", r);
 ok((await call(M, "GET", "/api/admin/admins")).status === 403, "removed member loses access");
 reset(); sql("DELETE FROM admins WHERE discord_id != '998000000000000001'");
 console.log(fails ? `\n${fails} FAILED` : "\nALL PASSED");

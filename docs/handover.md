@@ -7,7 +7,7 @@ Placeholders: never write real IDs, secrets or URLs with tokens in this file.
 - **Code and deploys:** this repository, deployed with `npx wrangler deploy` from a machine logged in to the Cloudflare account. See `docs/deploy.md` for the checklist, backups and rollback.
 - **Database:** Cloudflare D1 database `events`. Back it up with `scripts/backup.sh`.
 - **Secrets (Cloudflare Workers):** `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `SESSION_SECRET`, and optionally `DISCORD_ANNOUNCE_WEBHOOK`. `npx wrangler secret list` shows names only.
-- **Staff:** Heads add and remove staff on the Team tab. No code change is needed. If every Head is gone, add one with `npx wrangler d1 execute events --remote --command "INSERT INTO admins (discord_id, role, protected) VALUES ('<DISCORD_ID>', 'head', 1)"`.
+- **Staff:** three roles: Admin (the site itself: maintenance mode, Contracts sheet, tier order, who the Heads and Admins are, clearing the audit log), Events Committee Head (everything about events, plus committee members) and Events Committee Member. Admins add and remove Heads and Admins on the Team tab; Heads add and remove committee members. No code change is needed. Keep at least two Admins. If every Admin is gone, add one with `npx wrangler d1 execute events --remote --command "INSERT INTO admins (discord_id, role, protected) VALUES ('<DISCORD_ID>', 'admin', 1) ON CONFLICT(discord_id) DO UPDATE SET role = 'admin', protected = 1, paused_at = NULL"`.
 
 ## The Discord sign-in app (do this now)
 
@@ -26,7 +26,7 @@ Announcements work without any setup: staff use **Copy for Discord**. To let the
 1. In Discord, someone with Manage Webhooks opens the announcements channel, Edit Channel, Integrations, Webhooks, New Webhook, and copies the webhook URL.
 2. `npx wrangler secret put DISCORD_ANNOUNCE_WEBHOOK` and paste the URL.
 3. `npx wrangler deploy` is not needed for a secret change on its own, but run it if the Events tab still says "Not connected".
-4. On the Events tab (as a Head): under "Roles to ping", add each role you want to be able to ping (a label you will recognise plus its role ID, up to 5) and press Save roles, then press Send test message. Remove a role with its Remove button, then Save roles again.
+4. On the Events tab (as an Events Committee Head or Admin): under "Roles to ping", add each role you want to be able to ping (a label you will recognise plus its role ID, up to 5) and press Save roles, then press Send test message. Remove a role with its Remove button, then Save roles again.
 
 **If the webhook is deleted or the channel changes:** the Events tab shows an error when announcing. Create a new webhook and repeat step 2. Existing events and their stored Discord post IDs are unaffected, except that posts made by the old webhook can no longer be edited (the site then posts a fresh one).
 

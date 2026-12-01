@@ -4,6 +4,11 @@
 
 First release candidate.
 
+### Staff roles
+- Three staff roles instead of two. **Admin**: the site itself (maintenance mode, Contracts sheet, tier order), adding, changing and removing Heads and Admins, and clearing the audit log. **Events Committee Head**: everything about events without needing an Admin: deleting and reopening events, Discord announcement settings, seasons, points and archived events, MMR overrides, identity links, adding, restoring and removing committee members, reading the audit log and seeing who is online. **Events Committee Member**: unchanged.
+- Safeguards: nobody can change their own role, protected accounts stay protected, the last active Admin can't be demoted, removed or paused, and a Head can't touch a Head or an Admin. Heads no longer see the Admin tab or the Clear log button.
+- Migration `0023_admin_role.sql` rebuilds the staff table to allow the new role: protected Heads become Admins, other Heads become Events Committee Heads. Apply it before deploying.
+
 ### Lobbies
 - Each series gets an in-game lobby once both teams are known: room RSC100, RSC101, … (restarting each event, and after going back to team review) and a random 4-digit password. Only the two teams and staff ever receive it; it is not in the bracket, stats, archive or demo. A replayed series keeps its lobby. Staff see all open lobbies in a list on the Run tab and in the series editor. Migration `0022_lobbies.sql` adds the table (additive).
 

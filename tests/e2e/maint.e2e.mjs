@@ -38,7 +38,7 @@ ok(a.http === 200, "staff member still gets through", a);
 a = await call(MEM, "GET", "/api/me");
 ok(a.maintenance === true && a.isAdmin === true && a.gate === "ok", "staff /api/me flags maintenance", a);
 a = await call(HEAD, "GET", "/api/me");
-ok(a.maintenance === true && a.role === "head", "head /api/me flags maintenance", a);
+ok(a.maintenance === true && a.role === "admin", "admin /api/me flags maintenance", a);
 
 const login = await fetch(B + "/auth/login", { redirect: "manual" });
 ok(login.status === 302, "sign-in still works during maintenance", login.status);

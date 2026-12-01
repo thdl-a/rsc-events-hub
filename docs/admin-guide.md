@@ -1,6 +1,6 @@
 # Managing the Events Site: Events Committee Head and RSC Admin Guide
 
-This guide is for Events Committee Heads and RSC Admins. It covers the settings that keep the events site running: Discord announcements, the player records sheet, tiers, staff, seasons, points, and past events. You do not need any technical knowledge. It goes tab by tab, with numbered steps. For running an event night, see the [Events Committee guide](events-committee-guide.md).
+This guide is for Events Committee Heads and RSC Admins. Most of it applies to both; the parts only an Admin can do are marked **Admin only**. It covers the settings that keep the events site running: Discord announcements, the player records sheet, tiers, staff, seasons, points, and past events. You do not need any technical knowledge. It goes tab by tab, with numbered steps. For running an event night, see the [Events Committee guide](events-committee-guide.md).
 
 ## Contents
 
@@ -18,25 +18,33 @@ This guide is for Events Committee Heads and RSC Admins. It covers the settings 
 
 ## Who can do what
 
-| Task | Events Committee Head / RSC Admin | Events Committee Member |
-| :- | :- | :- |
-| Set up, run and report events | Yes | Yes |
-| Add, announce and start upcoming events | Yes | Yes |
-| Connect Discord, choose roles to ping, allow @everyone | Yes | No |
-| Substitute players, add late players, remove teams, export results, use test events | Yes | Yes |
-| Clear a finished tournament | Yes | Yes |
-| Delete a draft tournament | Yes | No |
-| Reopen a finished event | Yes (type the event name to confirm) | No |
-| Contracts sheet, tier order, MMR overrides, account links | Yes | No |
-| Seasons, points, editing or deleting archived events | Yes | No (they can mark an event official or unofficial) |
-| Add or remove staff, view the audit log | Yes | No (they can see who is on staff) |
+There are three roles. Admins look after the site itself. Events Committee Heads look after everything about events and the committee, without needing an Admin. Committee members host events.
+
+| Task | Admin | Events Committee Head | Events Committee Member |
+| :- | :- | :- | :- |
+| Set up, run and report events | Yes | Yes | Yes |
+| Add, announce and start upcoming events | Yes | Yes | Yes |
+| Substitute players, add late players, remove teams, export results, use test events | Yes | Yes | Yes |
+| Clear a finished tournament | Yes | Yes | Yes |
+| Delete a draft or running tournament | Yes | Yes | No |
+| Reopen a finished event | Yes (type the event name to confirm) | Yes (same) | No |
+| Discord announcement settings: roles to ping, @everyone, test message | Yes | Yes | No |
+| Seasons, points, editing or deleting archived events (recorded in the audit log) | Yes | Yes | No (they can mark an event official or unofficial) |
+| MMR overrides and account links | Yes | Yes | No |
+| Add, pause-restore or remove committee members | Yes | Yes | No (they can see who is on staff) |
+| View the audit log, see who is online by name | Yes | Yes | No |
+| Add, change or remove Events Committee Heads and Admins | Yes | No | No |
+| Clear the audit log | Yes | No | No |
+| Maintenance mode, Contracts sheet, tier order (the Admin tab) | Yes | No | No |
+
+Outside the site, deploying updates, secrets, the database and backups are for Admins only.
 
 Members cannot score a series they play in, change the roster of a team they are on, add or move themselves, or remove their own team.
 
 ## Getting in and the tabs
 
 1. Open the events site and sign in with Discord. Approve the permission Discord asks for the first time. A bar near the top of the home and Admin pages shows **Last updated** and a **Refresh** button.
-2. Open the **Admin** page. You will see the tabs below. Members see only Run, Setup, Events, History and Team.
+2. Open the **Admin** page. You will see the tabs below. Events Committee Heads see every tab except Admin. Members see only Run, Setup, Events, History and Team.
 
 - **Run:** run the current event.
 - **Setup:** settings for the current event.
@@ -44,7 +52,7 @@ Members cannot score a series they play in, change the roster of a team they are
 - **History:** seasons, leaderboard points and past events.
 - **Players:** MMR overrides and manual account links.
 - **Team:** staff list and roles.
-- **Admin:** the Contracts sheet, the tier order, divisions, maintenance mode. This is the tab to update at the start of each season.
+- **Admin** (Admins only): the Contracts sheet, the tier order, divisions, maintenance mode. This is the tab to update at the start of each season.
 - **Audit log:** a record of every change made on the Admin page.
 
 ## Start of a season checklist
@@ -101,6 +109,8 @@ Every add, edit, announcement, start and delete is in the audit log.
 
 ## Admin tab: Contracts sheet, tiers, maintenance mode
 
+**Admin only.** Events Committee Heads do not see this tab.
+
 ### The Contracts sheet
 
 The site reads player names, MMR and tiers from a Google Sheet. The sheet must be shared as "anyone with the link can view" and must have tabs named MMS and Contracts. Change it each season.
@@ -122,7 +132,7 @@ The tier order controls the highest-tier rule, bracket splitting by tier and by 
 
 ### Maintenance mode
 
-Maintenance mode takes the site offline for everyone except staff, so you can update it safely. Visitors and players see a Down for maintenance page with your message. Staff can still sign in and use everything. Only Events Committee Heads and RSC Admins can turn it on or off.
+Maintenance mode takes the site offline for everyone except staff, so you can update it safely. Visitors and players see a Down for maintenance page with your message. Staff can still sign in and use everything. **Admin only:** only an Admin can turn it on or off.
 
 Use it between events. While it is on, nobody can sign up, report scores or see brackets, and a confirmation box warns you if an event is in progress. To update the site:
 
@@ -139,7 +149,7 @@ Only members of the RSC Discord can use the site. Everyone else sees a page aski
 
 Everyone approves one extra permission Discord asks for the first time they sign in. If Discord is slow or down, nobody is treated as a non-member: sign-in asks them to try again.
 
-Staff who sign in while not in the RSC Discord are paused, not deleted, and the pause is recorded in the audit log. The Team tab shows them as Paused: not in server since a date, with **Restore** and **Remove** buttons. Protected admins and the last active Events Committee Head or RSC Admin are never paused.
+Staff who sign in while not in the RSC Discord are paused, not deleted, and the pause is recorded in the audit log. The Team tab shows them as Paused: not in server since a date, with **Restore** and **Remove** buttons. Protected staff and the last active Admin are never paused. An Events Committee Head can restore or remove a paused committee member; a paused Head or Admin needs an Admin.
 
 If someone outside the RSC Discord ever gets past the join page, tell whoever deploys the site.
 
@@ -168,23 +178,29 @@ Players link their own Discord account to their RSC ID the first time they sign 
 
 ## Team tab: staff
 
-- **Events Committee Head / RSC Admin (the app labels this role "Admin / Committee Head"):** everything.
+- **Admin:** everything, including the site itself and who the Heads and Admins are.
+- **Events Committee Head:** everything about events and the committee: can add, restore and remove committee members, but not Heads or Admins.
 - **Events Committee Member:** set up, run and report events, add late players, remove teams that do not show, and clear a finished tournament.
 
 ### Add someone
 
 1. Open the **Team** tab.
 2. Enter their Discord ID (see Players tab above for how to find it) and a name.
-3. Choose a role and press **Add**.
+3. Choose a role and press **Add**. An Events Committee Head can only add committee members.
 
 ### Change a role or remove someone
 
-1. Use the role dropdown on their row to change the role.
-2. Press **remove** to take someone off staff.
+1. **Admin only:** use the role dropdown on their row to change the role.
+2. Press **remove** to take someone off staff. An Events Committee Head sees **remove** only on committee members' rows.
 
-Two safety rules: the last Events Committee Head or RSC Admin cannot be demoted or removed, and a person marked protected cannot be demoted or removed from the site.
+Safety rules:
 
-The tab has an **In server** column, and staff who signed in while not in the RSC Discord are marked Paused (see Discord server membership above). The header shows how many signed-in people were active in the last 5 minutes. Hover over the number to see their names (Heads and Admins only).
+- Nobody can change their own role.
+- The last active Admin cannot be demoted or removed.
+- A person marked protected cannot be demoted or removed from the site.
+- An Events Committee Head cannot add, change, restore or remove a Head or an Admin.
+
+The tab has an **In server** column, and staff who signed in while not in the RSC Discord are marked Paused (see Discord server membership above). The header shows how many signed-in people were active in the last 5 minutes. Hover over the number to see their names (Events Committee Heads and Admins only).
 
 ## History tab: seasons, points and past events
 
@@ -235,8 +251,8 @@ The Audit log tab lists every change made on the Admin page: who did it, their r
 1. Open the **Audit log** tab.
 2. The newest entries show first, 100 at a time. Press **Load older** for more.
 3. Entries from test events start with [TEST]. Blocked actions are not recorded.
-4. The Role column shows Admin (a Head or Admin) or Member.
-5. **Clear log** deletes every entry. It asks for confirmation first, cannot be undone, and leaves one entry saying who cleared it and how many entries were deleted.
+4. The Role column shows Admin, Head or Member. Entries made before the three roles existed show Head for anyone who was a Committee Head then.
+5. **Admin only:** **Clear log** deletes every entry. Events Committee Heads can read the log but do not see the button. It asks for confirmation first, cannot be undone, and leaves one entry saying who cleared it and how many entries were deleted.
 
 ## Rules and habits
 

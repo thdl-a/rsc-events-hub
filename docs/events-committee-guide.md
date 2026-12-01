@@ -39,7 +39,7 @@ You also cannot enter or change the result of a series you are playing in, and y
 
 To look around with sample data first, press **Try the demo** on the sign-in page. Nothing you do in the demo is saved.
 
-If the site says it is down for maintenance, staff can still sign in. Everyone else waits until an Events Committee Head or an RSC Admin turns it off.
+If the site says it is down for maintenance, staff can still sign in. Everyone else waits until an RSC Admin turns it off.
 
 ## The order of a normal event
 

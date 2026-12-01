@@ -28,8 +28,8 @@ seed() {
   [ -n "$sheet" ] || { echo "No Contracts sheet ID: set it in your local dev database or CONTRACTS_SHEET_ID."; exit 1; }
   [[ "$sheet" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "Bad sheet ID"; exit 1; }
   d1 "UPDATE settings SET contracts_sheet_id = '$sheet', tier_order = '$(echo "$tiers" | sed "s/'/''/g")' WHERE id = 1" >/dev/null
-  # The test head account (a made-up Discord ID).
-  d1 "INSERT OR IGNORE INTO admins (discord_id, label, role, protected) VALUES ('998000000000000001', 'test head', 'head', 1)" >/dev/null
+  # The test Admin account (a made-up Discord ID).
+  d1 "INSERT OR IGNORE INTO admins (discord_id, label, role, protected) VALUES ('998000000000000001', 'test admin', 'admin', 1); UPDATE admins SET role = 'admin', protected = 1 WHERE discord_id = '998000000000000001'" >/dev/null
 }
 
 reset() {

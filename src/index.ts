@@ -180,13 +180,13 @@ async function handleApi(req: Request, env: Env, url: URL, ctx?: ExecutionContex
   if (url.pathname === "/api/me" && req.method === "GET") {
     if (!session) return json({ loggedIn: false, season });
     const role = await getRole(env.DB, session.discordId);
-    // Currently online: everyone sees the count; only Admins / Committee Heads see names. Never breaks sign-in if it fails.
+    // Currently online: everyone sees the count; only Admins and Events Committee Heads see names. Never breaks sign-in if it fails.
     let online: { count: number; names?: string[] } | undefined;
     try {
       const now = Math.floor(Date.now() / 1000);
       await env.DB.prepare("INSERT INTO presence (discord_id, name, seen_at) VALUES (?, ?, ?) ON CONFLICT(discord_id) DO UPDATE SET name = excluded.name, seen_at = excluded.seen_at WHERE presence.seen_at < excluded.seen_at - 60")
         .bind(session.discordId, session.username, now).run();
-      if (role === "head") {
+      if (role === "admin" || role === "head") {
         const { results } = await env.DB.prepare("SELECT name FROM presence WHERE seen_at > ? ORDER BY name LIMIT 200").bind(now - 300).all<{ name: string }>();
         online = { count: results.length, names: results.map((r) => r.name) };
       } else {
