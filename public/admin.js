@@ -459,7 +459,7 @@ function teamTab(admins, guildCheck) {
   const head = isHead(), admin = isAdminRole();
   // Who I may manage: an Admin manages everyone (but not their own role, nor a protected account's);
   // an Events Committee Head manages committee members only. The server enforces the same rules.
-  const canManage = (a) => !a.protected && (admin || a.role === "member");
+  const canManage = (a) => !a.protected && a.discordId !== ME_ID && (admin || a.role === "member");
   const canChangeRole = (a) => admin && !a.protected && a.discordId !== ME_ID;
   const roleChoices = admin ? Object.entries(ROLE_LABEL) : [["member", ROLE_LABEL.member]];
   const day = (s) => (s ? new Date(s.replace(" ", "T") + "Z").toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" }) : "—");
@@ -497,7 +497,7 @@ async function load() {
   renderHeader(me, "admin");
   if (gatePage(me)) { $("tabs").innerHTML = ""; return (app.innerHTML = gatePage(me)); }
   if (!me.loggedIn) { $("tabs").innerHTML = ""; return (app.innerHTML = `<div class="box"><p>Sign in to continue.</p><a class="btn primary" href="/auth/login">Sign in with Discord</a></div>`); }
-  if (!me.isAdmin) { $("tabs").innerHTML = ""; return (app.innerHTML = me.staffPaused ? `<div class="banner warn">Your staff access was paused because you weren't in the RSC Discord when you signed in. Ask an Events Committee Head or an RSC Admin to restore it.</div>` : `<div class="banner bad">Staff only.</div>`); }
+  if (!me.isAdmin) { $("tabs").innerHTML = ""; return (app.innerHTML = me.staffPaused ? `<div class="banner warn">Your staff access was paused because you weren't in the RSC Discord when you signed in. Ask an RSC Admin to restore it (an Events Committee Head can restore committee members).</div>` : `<div class="banner bad">Staff only.</div>`); }
   ROLE = ["admin", "head", "member"].includes(me.role) ? me.role : "member";
   ME_ID = me.discordId ?? null;
   // Admin: every tab. Events Committee Head: every tab except Admin (site settings). Member: the event tabs.

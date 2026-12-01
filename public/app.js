@@ -46,7 +46,7 @@ function identityBox(me) {
   const err = ERRORS[new URLSearchParams(location.search).get("error")];
   const nt = NOTICES[new URLSearchParams(location.search).get("notice")];
   const e = (err ? `<div class="banner bad">${esc(err)}</div>` : "") + (nt ? `<div class="banner ${nt[0]}">${esc(nt[1])}</div>` : "")
-    + (me.staffPaused ? `<div class="banner warn">Your staff access was paused because you weren't in the RSC Discord when you signed in. Ask an Events Committee Head or an RSC Admin to restore it.</div>` : "");
+    + (me.staffPaused ? `<div class="banner warn">Your staff access was paused because you weren't in the RSC Discord when you signed in. Ask an RSC Admin to restore it (an Events Committee Head can restore committee members).</div>` : "");
   if (!me.loggedIn) return e + gatePage({ gate: "signin" }, true);
   switch (me.state) {
     case "linked":

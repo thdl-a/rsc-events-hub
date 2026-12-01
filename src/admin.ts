@@ -170,6 +170,7 @@ export async function handleAdmin(req: Request, db: D1Database, session: Session
     req = new Request(req.url, { method: req.method, headers: req.headers, body: raw || undefined });
   }
 
+  if (role !== "admin" && adminOnly(req.method, path)) return json({ error: "Only an Admin can do that." }, 403);
   if (role === "member") {
     if (!memberMay(req.method, path)) return json({ error: HEAD_OR_ADMIN }, 403);
     if (req.method === "DELETE" && path === "/api/admin/tournament") {
@@ -219,8 +220,6 @@ export async function handleAdmin(req: Request, db: D1Database, session: Session
       if (me && String(body?.inRsc ?? "").trim().toUpperCase() === me.rsc_id) return json({ error: "You can't sub yourself onto a team. Ask another committee member or a Committee Head." }, 403);
     }
   }
-
-  if (role !== "admin" && adminOnly(req.method, path)) return json({ error: "Only an Admin can do that." }, 403);
 
   // Read before routing: clearing a test event removes the tournament row.
   const isTest = req.method !== "GET" && !!(await db.prepare("SELECT 1 FROM tournament WHERE json_extract(config, '$.test') = 1").first());
@@ -383,6 +382,9 @@ async function route(req: Request, db: D1Database, session: Session, role: Role,
   // change or remove a Head or an Admin, or make anyone one. Nobody changes their own role, a protected account's role
   // never changes, and the last active Admin can't be demoted or removed.
   const target = async (id: string) => db.prepare("SELECT role, protected, paused_at FROM admins WHERE discord_id = ?").bind(id).first<{ role: Role; protected: number; paused_at: string | null }>();
+  // The last-Admin rule is also part of each write (count and change in one statement), so two requests at once
+  // can't both pass the check and leave no active Admin.
+  const OTHER_ADMIN = "(SELECT COUNT(*) FROM admins WHERE role = 'admin' AND paused_at IS NULL) > 1";
   const activeAdmins = async () => (await db.prepare("SELECT COUNT(*) AS n FROM admins WHERE role = 'admin' AND paused_at IS NULL").first<{ n: number }>())?.n ?? 0;
   const ONLY_ADMIN_STAFF = "Only an Admin can add, change or remove Heads and Admins.";
 
@@ -410,7 +412,10 @@ async function route(req: Request, db: D1Database, session: Session, role: Role,
       if (existing.protected) return json({ error: "This account is protected: its role can't be changed." }, 400);
       if (existing.role === "admin" && !existing.paused_at && (await activeAdmins()) <= 1) return json({ error: "Can't demote the last Admin." }, 400);
     }
-    await db.prepare("INSERT INTO admins (discord_id, label, role) VALUES (?, ?, ?) ON CONFLICT(discord_id) DO UPDATE SET label = COALESCE(excluded.label, admins.label), role = excluded.role").bind(id, label, newRole).run();
+    const w = await db.prepare(`INSERT INTO admins (discord_id, label, role) VALUES (?, ?, ?) ON CONFLICT(discord_id) DO UPDATE SET label = COALESCE(excluded.label, admins.label), role = excluded.role
+      WHERE (admins.protected = 0 OR admins.role = excluded.role)
+      AND (admins.role != 'admin' OR excluded.role = 'admin' OR admins.paused_at IS NOT NULL OR ${OTHER_ADMIN})`).bind(id, label, newRole).run();
+    if (!w.meta.changes) return json({ error: "Can't demote the last Admin." }, 400);
     return json({ ok: true });
   }
 
@@ -418,9 +423,11 @@ async function route(req: Request, db: D1Database, session: Session, role: Role,
   if (del && req.method === "DELETE") {
     const tg = await target(del[1]);
     if (tg?.protected) return json({ error: "This account is protected and can't be removed." }, 400);
+    if (del[1] === session.discordId) return json({ error: "You can't remove yourself. Ask an Admin." }, 400);
     if (role !== "admin" && tg && tg.role !== "member") return json({ error: ONLY_ADMIN_STAFF }, 403);
     if (tg?.role === "admin" && !tg.paused_at && (await activeAdmins()) <= 1) return json({ error: "Can't remove the last Admin." }, 400);
-    await db.prepare("DELETE FROM admins WHERE discord_id = ?").bind(del[1]).run();
+    const w = await db.prepare(`DELETE FROM admins WHERE discord_id = ? AND protected = 0 AND (role != 'admin' OR paused_at IS NOT NULL OR ${OTHER_ADMIN})`).bind(del[1]).run();
+    if (tg && !w.meta.changes) return json({ error: "Can't remove the last Admin." }, 400);
     return json({ ok: true });
   }
 

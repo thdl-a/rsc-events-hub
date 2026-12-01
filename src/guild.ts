@@ -69,13 +69,10 @@ export async function syncStaff(db: D1Database, discordId: string, username: str
     return;
   }
   if (a.protected || a.paused_at) return;
-  if (a.role === "admin") {
-    const admins = await db.prepare("SELECT COUNT(*) AS n FROM admins WHERE role = 'admin' AND paused_at IS NULL").first<{ n: number }>();
-    if ((admins?.n ?? 0) <= 1) return;
-  }
-  await db.batch([
-    db.prepare("UPDATE admins SET paused_at = datetime('now') WHERE discord_id = ?").bind(discordId),
-    db.prepare("INSERT INTO audit_log (discord_id, name, role, action, detail) VALUES (?, ?, ?, 'Staff access paused', 'Signed in while not in the RSC Discord')")
-      .bind(discordId, username, a.role),
-  ]);
+  // One statement counts and pauses, so two Admins signing in at once can't both pause and leave none.
+  const w = await db.prepare(`UPDATE admins SET paused_at = datetime('now') WHERE discord_id = ? AND paused_at IS NULL AND protected = 0
+    AND (role != 'admin' OR (SELECT COUNT(*) FROM admins WHERE role = 'admin' AND paused_at IS NULL) > 1)`).bind(discordId).run();
+  if (!w.meta.changes) return;
+  await db.prepare("INSERT INTO audit_log (discord_id, name, role, action, detail) VALUES (?, ?, ?, 'Staff access paused', 'Signed in while not in the RSC Discord')")
+    .bind(discordId, username, a.role).run();
 }

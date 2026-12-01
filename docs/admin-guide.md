@@ -195,7 +195,7 @@ Players link their own Discord account to their RSC ID the first time they sign 
 
 Safety rules:
 
-- Nobody can change their own role.
+- Nobody can change their own role or remove themselves.
 - The last active Admin cannot be demoted or removed.
 - A person marked protected cannot be demoted or removed from the site.
 - An Events Committee Head cannot add, change, restore or remove a Head or an Admin.

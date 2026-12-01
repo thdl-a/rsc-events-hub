@@ -31,7 +31,8 @@ await is(H, "PUT", "/api/admin/settings", { maintenance: { on: true, message: "x
 ok(!sql("SELECT maintenance_on m FROM settings")[0].m, "…and it stays off");
 await is(H, "PUT", "/api/admin/settings", { sheetId: settings.sheetId }, 403, "Head: can't change the Contracts sheet");
 await is(H, "PUT", "/api/admin/settings", { tierOrder: settings.tierOrder }, 403, "Head: can't change the tier order");
-await is(M, "PUT", "/api/admin/settings", { tierOrder: settings.tierOrder }, 403, "Member: can't change the tier order");
+{ const m = await is(M, "PUT", "/api/admin/settings", { tierOrder: settings.tierOrder }, 403, "Member: can't change the tier order");
+  ok(m.error === "Only an Admin can do that.", "…and is told only an Admin can", m); }
 let r = await call(A, "PUT", "/api/admin/settings", { tierOrder: settings.tierOrder });
 ok(r.status === 200 && JSON.stringify(r.tierOrder) === JSON.stringify(settings.tierOrder), "Admin: can save site settings", r);
 await is(H, "GET", "/api/admin/settings", null, 200, "Head: can still read the settings (tier names, divisions)");
@@ -97,10 +98,22 @@ await is(H, "POST", "/api/admin/admins", { discordId: HEAD, role: "member" }, 40
 // protected accounts
 await is(A2, "POST", "/api/admin/admins", { discordId: ADMIN, role: "head" }, 400, "a protected Admin can't be demoted");
 await is(A2, "DELETE", `/api/admin/admins/${ADMIN}`, null, 400, "a protected Admin can't be removed");
+// nobody removes themselves
+r = await call(A2, "DELETE", `/api/admin/admins/${ADMIN2}`);
+ok(r.status === 400 && /yourself/.test(r.error) && roleOf(ADMIN2) === "admin", "an Admin can't remove themselves", r);
+// two Admins demoting or removing each other at the same moment: one wins, an active Admin always remains
+for (const [label, act] of [["demote", (who, id) => call(who, "POST", "/api/admin/admins", { discordId: id, role: "head" })], ["remove", (who, id) => call(who, "DELETE", `/api/admin/admins/${id}`)]]) {
+  const X = "998000000000000018", Y = "998000000000000019";
+  sql(`UPDATE admins SET paused_at = datetime('now') WHERE role = 'admin'; INSERT OR REPLACE INTO admins (discord_id, label, role) VALUES ('${X}','x','admin'), ('${Y}','y','admin')`);
+  const res = await Promise.all([act(mint(X), Y), act(mint(Y), X)]);
+  const left = sql("SELECT COUNT(*) n FROM admins WHERE role = 'admin' AND paused_at IS NULL")[0].n;
+  ok(left === 1 && res.filter((x) => x.ok).length === 1 && res.some((x) => x.status === 400 || x.status === 403), `two Admins ${label} each other at once: exactly one succeeds, an Admin is left`, { left, res });
+  sql(`DELETE FROM admins WHERE discord_id IN ('${X}','${Y}'); UPDATE admins SET paused_at = NULL WHERE role = 'admin'`);
+}
 // the last active Admin
 sql(`UPDATE admins SET paused_at = datetime('now') WHERE discord_id = '${ADMIN}'`);
-r = await call(A2, "DELETE", `/api/admin/admins/${ADMIN2}`);
-ok(r.status === 400 && /last Admin/.test(r.error), "the last active Admin can't remove themselves", r);
+r = await call(A2, "POST", "/api/admin/admins", { discordId: ADMIN2, role: "admin", label: "still here" });
+ok(r.ok && roleOf(ADMIN2) === "admin", "the last active Admin can still relabel themselves", r);
 sql(`UPDATE admins SET paused_at = NULL WHERE discord_id = '${ADMIN}'`);
 ok((await call(A, "POST", "/api/admin/admins", { discordId: ADMIN2, role: "head" })).ok && roleOf(ADMIN2) === "head", "with two Admins, one can be demoted");
 ok((await call(mint(ADMIN2), "PUT", "/api/admin/settings", { tierOrder: settings.tierOrder })).status === 403, "…and loses the site settings at once");
