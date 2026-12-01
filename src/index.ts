@@ -1,10 +1,11 @@
 import { clearSessionCookie, clearStateCookie, readSession, readStateCookie, sessionCookie, stateCookie } from "./session";
 import { getRole, handleAdmin } from "./admin";
 import { handleStats, homeSummary } from "./history";
+import { newTiming, serverTiming, timedDb } from "./timing";
 import { handleSeriesPlayer } from "./series";
 import { handleTournamentPublic } from "./tournament";
 import { listUpcomingPublic } from "./upcoming";
-import { findByDiscordId, findByRscId, SheetNotConfigured, sheetSeason } from "./sheets";
+import { findByDiscordId, findByRscId, setWaitUntil, SheetNotConfigured, sheetSeason } from "./sheets";
 import { checkMembership, DISCORD_API, GATE_MESSAGE, gateFor, guildSettings, JOIN_URL, MAINTENANCE_DEFAULT, syncStaff, type Gate } from "./guild";
 
 export interface Env {
@@ -137,8 +138,10 @@ async function handleApi(req: Request, env: Env, url: URL, ctx?: ExecutionContex
 
   // Server membership gate: with the check on, only members of the RSC Discord get past this point.
   // /api/me always answers, so the page can show the sign-in or join screen.
+  // Start the signed-in user's role lookup now, alongside the settings read (later getRole calls share it).
+  if (session) getRole(env.DB, session.discordId).catch(() => null);
   const gs = await guildSettings(env.DB);
-  const season = url.pathname === "/api/me" && req.method === "GET" ? await sheetSeason(env.DB, ctx ? (p) => ctx.waitUntil(p) : undefined) : null; // current season, from the Contracts sheet title
+  const season = url.pathname === "/api/me" && req.method === "GET" ? await sheetSeason(env.DB) : null; // current season, from the Contracts sheet title
 
   // Maintenance mode: only staff get through (they need to be able to turn it off). Everyone else, signed in or not, gets a "back soon" answer.
   // /auth/* stays open so staff can sign in.
@@ -254,7 +257,16 @@ export default {
       if (blocked) return blocked;
     }
     if (url.pathname.startsWith("/auth/")) return handleAuth(req, env, url);
-    if (url.pathname.startsWith("/api/")) return handleApi(req, env, url, ctx);
+    if (url.pathname.startsWith("/api/")) {
+      // Count and time this request's database work; the browser shows it under Network, Timing (Server-Timing).
+      const t = newTiming();
+      const db = timedDb(env.DB, t);
+      setWaitUntil(db, (p) => ctx.waitUntil(p)); // lets a background sheet refresh finish after the response
+      const res = await handleApi(req, { ...env, DB: db }, url, ctx);
+      const out = new Response(res.body, res);
+      out.headers.set("Server-Timing", serverTiming(t));
+      return out;
+    }
     return env.ASSETS.fetch(req);
   },
 } satisfies ExportedHandler<Env>;

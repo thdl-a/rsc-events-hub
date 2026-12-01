@@ -117,9 +117,9 @@ The site reads player names, MMR and tiers from a Google Sheet. The sheet must b
 
 1. Open the **Admin** tab.
 2. Paste the sheet's full link or just its ID into the Contracts sheet box.
-3. Press **Save**, then **Refresh** to load it right away. The site otherwise caches the sheet for about 10 minutes.
+3. Press **Save**. The site copies the new sheet at once. It keeps that copy and re-reads Google in the background about every 10 minutes, so pages never wait on Google.
 4. Check the status line says the sheet loaded. If it reports a problem, check the sharing setting and the tab names first.
-5. If a player's MMR or tier changed in the sheet and the site still shows the old one, press **Refresh**.
+5. If a player's MMR or tier changed in the sheet and the site still shows the old one, press **Refresh** to re-read it now. If Google can't be reached, the site says so and keeps using its last copy.
 
 ### The tier order
 
@@ -277,4 +277,4 @@ These apply to every event:
 
 - Only one tournament exists at a time. Clear the current one before creating the next.
 - Test events and real events cannot run together.
-- The site reads the sheet at most every 10 minutes unless you press **Refresh**.
+- The site re-reads the sheet in the background about every 10 minutes, or at once when you press **Refresh**. If Google is down, it keeps using the last copy it saved.

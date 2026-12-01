@@ -4,6 +4,12 @@
 
 First release candidate.
 
+### Speed
+- The Contracts sheet is copied into the database and read from there; Google is re-read in the background about every 10 minutes and the copy is rewritten only when the sheet changed. Before, any new Worker instance downloaded the whole sheet (850 KB) first, which made `/api/me` take about a second. If Google is down, the last copy stays in use, and the Refresh button says so. Migration `0024_sheet_cache.sql` (additive).
+- Switching Admin tabs reuses data loaded in the last 30 seconds and fetches only that tab's own data. Overrides and links load only on the Players tab. During an event the Run tab always refetches the bracket. Actions, Refresh and auto-refresh reload everything.
+- The settings row and the signed-in user's role are read once per request instead of several times; the role lookup starts alongside the settings read.
+- Every API answer carries a `Server-Timing` header (total time, D1 query count and time) for checking speed in the browser.
+
 ### Staff roles
 - Three staff roles instead of two. **Admin**: the site itself (maintenance mode, Contracts sheet, tier order), adding, changing and removing Heads and Admins, and clearing the audit log. **Events Committee Head**: everything about events without needing an Admin: deleting and reopening events, Discord announcement settings, seasons, points and archived events, MMR overrides, identity links, adding, restoring and removing committee members, reading the audit log and seeing who is online. **Events Committee Member**: unchanged.
 - Safeguards: nobody can change their own role or remove themselves, protected accounts stay protected, the last active Admin can't be demoted, removed or paused (even by two requests at the same moment), and a Head can't touch a Head or an Admin. Heads no longer see the Admin tab or the Clear log button.

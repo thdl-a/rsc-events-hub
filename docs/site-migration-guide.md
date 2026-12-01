@@ -19,7 +19,7 @@ Players sign in with Discord, link their RSC account, sign up for events, get pl
 
 **Event formats:** single elimination, double elimination, Swiss, and groups. Events can be split into brackets by tier or division, with an MMR cap and a tier limit. Team sizes and sign-up types (solo or premade) are set per event.
 
-**Data the site reads from outside:** one Google Sheet (the Contracts sheet with MMS and Contracts tabs) for player names, MMR, tier and season. It is read as a public CSV and cached for 10 minutes per Worker instance.
+**Data the site reads from outside:** one Google Sheet (the Contracts sheet with MMS and Contracts tabs) for player names, MMR, tier and season. A copy is kept in D1 (`sheet_cache`, migration 0024); requests read the copy and never wait on Google, and one request re-reads Google in the background about every 10 minutes, rewriting the copy only when the sheet changed. If Google is down, the last copy stays in use.
 
 ## 2. How it is built
 
@@ -154,7 +154,9 @@ These are Cloudflare's published limits at the time of writing; confirm them on 
 
 - The player and Admin pages poll; replace polling with a short-lived cache or push (Durable Objects, Server-Sent Events) if event nights reach hundreds of people.
 - Public reads such as `/api/stats/*` and `/api/upcoming` are not cached at the edge. Adding Cloudflare Cache for these would cut most read load.
-- The Contracts sheet is cached in Worker memory, per instance, for 10 minutes. Each new instance fetches it again.
+- The Contracts sheet is copied into D1 and read from there (each Worker instance keeps it in memory and checks for a newer copy once a minute). Google is read in the background, at most once every 10 minutes for the whole site. The MMS tab is large (about 16,000 rows, 850 KB), so before this change every new Worker instance downloaded it, adding up to a second to the first request it served.
+- Every API answer carries a `Server-Timing` header (total time, number of D1 queries and time in them). Open the browser's Network tab, pick a request, then Timing, to see it.
+- The Admin page reuses data it loaded in the last 30 seconds when switching tabs, and fetches only the new tab's own data. Actions, Refresh and auto-refresh reload everything; during an event the Run tab always refetches the bracket.
 - `presence` (who is online) writes one row per signed-in request to the database. Move this to a cache or Durable Object if traffic grows.
 - Lobbies and brackets are created lazily on first view; the many-simultaneous-first-loads case was tested (one lobby per series, no gaps).
 

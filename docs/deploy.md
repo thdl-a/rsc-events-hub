@@ -16,6 +16,7 @@ Do this between events, never while one is running.
 4. **Apply new migrations first:** `npm run db:migrate:remote`. Migrations only add tables and columns, so the old code keeps working until the new code is deployed. Never deploy before this step: new code reading a column that isn't there yet breaks those pages (for example, the Events tab and the home page's upcoming list fail with "no such column").
    For example, migration `0022_lobbies.sql` must be applied before the lobby code is deployed. The site keeps working without it (lobbies are skipped and an error is logged), but no lobbies appear until the table exists.
    Migration `0023_admin_role.sql` (three staff roles) must also be applied before its code: it turns protected Heads into Admins and every other Head into an Events Committee Head. Deployed without it, nobody is an Admin, so nobody can turn maintenance mode off on the page until the migration runs. If you roll the code back afterwards, also run `UPDATE admins SET role = 'head' WHERE role = 'admin'` so Admins keep full access on the old code.
+   Migration `0024_sheet_cache.sql` adds the table that holds the copy of the Contracts sheet. It is additive: deployed without it, the site reads Google directly as before. The first request after deploying copies the sheet (about a second, once).
 5. **Deploy the code:** `npx wrangler deploy` (without `--var MAINTENANCE:1` once you are done, otherwise the hard switch stays on).
 6. **Smoke test as staff:**
    - Home page loads and you are signed in.

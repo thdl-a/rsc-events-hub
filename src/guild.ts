@@ -3,6 +3,7 @@
 // Discord errors never count as "not a member": the sign-in just fails and can be retried.
 
 import type { Session } from "./session";
+import { oncePerRequest } from "./timing";
 
 export const JOIN_URL = "https://discord.gg/rsc";
 export const DISCORD_API = "https://discord.com";
@@ -12,10 +13,12 @@ export interface GuildSettings { active: string | null; maintenance: boolean; ma
 
 export const MAINTENANCE_DEFAULT = "The events site is down for maintenance. Please check back soon.";
 
-export async function guildSettings(db: D1Database): Promise<GuildSettings> {
-  const r = await db.prepare("SELECT discord_guild_home AS a, maintenance_on AS m, maintenance_message AS mm FROM settings WHERE id = 1")
-    .first<{ a: string | null; m: number | null; mm: string | null }>();
-  return { active: r?.a || null, maintenance: !!r?.m, maintenanceMessage: r?.mm || null };
+export function guildSettings(db: D1Database): Promise<GuildSettings> {
+  return oncePerRequest(db, "guildSettings", async () => {
+    const r = await db.prepare("SELECT discord_guild_home AS a, maintenance_on AS m, maintenance_message AS mm FROM settings WHERE id = 1")
+      .first<{ a: string | null; m: number | null; mm: string | null }>();
+    return { active: r?.a || null, maintenance: !!r?.m, maintenanceMessage: r?.mm || null };
+  });
 }
 
 export type Membership = "member" | "not_member" | "error";

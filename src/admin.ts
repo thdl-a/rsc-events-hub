@@ -1,7 +1,8 @@
 import { json, readBody } from "./http";
 import { guildSettings } from "./guild";
+import { oncePerRequest } from "./timing";
 import type { Session } from "./session";
-import { clearSheetCache, loadContracts, loadMms, SheetNotConfigured } from "./sheets";
+import { loadContracts, loadMms, refreshSheets, SheetNotConfigured } from "./sheets";
 import { handleHistoryAdmin } from "./history";
 import { handleReviewAdmin } from "./review";
 import { handleRemoveTeam, handleSeriesAdmin } from "./series";
@@ -22,8 +23,10 @@ const ROLES: Role[] = ["admin", "head", "member"];
 /** The staff role of a Discord account, or null for everyone else. */
 export async function getRole(db: D1Database, discordId: string): Promise<Role | null> {
   // Paused staff (signed in while not in the RSC Discord) have no staff access until a Head or an Admin restores them.
-  const r = await db.prepare("SELECT role FROM admins WHERE discord_id = ? AND paused_at IS NULL").bind(discordId).first<{ role: Role }>();
-  return r ? r.role : null;
+  return oncePerRequest(db, "role:" + discordId, async () => {
+    const r = await db.prepare("SELECT role FROM admins WHERE discord_id = ? AND paused_at IS NULL").bind(discordId).first<{ role: Role }>();
+    return r ? r.role : null;
+  });
 }
 
 /** Any staff (head or member). */
@@ -128,12 +131,11 @@ function parseSheetId(input: string): string | null {
 }
 
 async function getSettings(db: D1Database) {
-  const s = await db.prepare("SELECT contracts_sheet_id, tier_order FROM settings WHERE id = 1")
-    .first<{ contracts_sheet_id: string | null; tier_order: string }>();
+  const s = await db.prepare("SELECT contracts_sheet_id, tier_order, maintenance_on AS on_, maintenance_message AS msg FROM settings WHERE id = 1")
+    .first<{ contracts_sheet_id: string | null; tier_order: string; on_: number; msg: string | null }>();
   let tierOrder: string[] = [];
   try { tierOrder = JSON.parse(s?.tier_order ?? "[]"); } catch { /* keep empty */ }
-  const m = await db.prepare("SELECT maintenance_on AS on_, maintenance_message AS msg FROM settings WHERE id = 1").first<{ on_: number; msg: string | null }>();
-  return { sheetId: s?.contracts_sheet_id ?? "", tierOrder, maintenance: { on: !!m?.on_, message: m?.msg ?? "" } };
+  return { sheetId: s?.contracts_sheet_id ?? "", tierOrder, maintenance: { on: !!s?.on_, message: s?.msg ?? "" } };
 }
 
 /** Fetches both tabs and reports what was found, so admins can verify a new sheet ID. */
@@ -276,7 +278,8 @@ async function route(req: Request, db: D1Database, session: Session, role: Role,
       if (new Set(tiers.map((t) => t.toLowerCase())).size !== tiers.length) return json({ error: "Duplicate tier names." }, 400);
       await db.prepare("UPDATE settings SET tier_order = ? WHERE id = 1").bind(JSON.stringify(tiers)).run();
     }
-    clearSheetCache();
+    // A new sheet ID: copy it from Google now (sheetStatus below reports if that failed).
+    if (body.sheetId !== undefined) { try { await refreshSheets(db); } catch { /* reported by sheetStatus */ } }
     return json({ ...(await getSettings(db)), status: await sheetStatus(db) });
   }
 
@@ -369,8 +372,10 @@ async function route(req: Request, db: D1Database, session: Session, role: Role,
   }
 
   if (path === "/api/admin/refresh" && req.method === "POST") {
-    clearSheetCache();
-    return json({ status: await sheetStatus(db) });
+    // The Refresh button: re-read the sheet from Google now instead of waiting for the background refresh.
+    let refreshError: string | null = null;
+    try { await refreshSheets(db); } catch { refreshError = "Couldn't reach the Google Sheet just now; the last saved copy is still in use."; }
+    return json({ status: await sheetStatus(db), ...(refreshError ? { refreshError } : {}) });
   }
 
   if (path === "/api/admin/admins" && req.method === "GET") {

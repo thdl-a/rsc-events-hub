@@ -491,10 +491,28 @@ function auditTab(rows) {
 const auditRows = (rows) => rows.map((r) => `<tr><td class="muted">${new Date(r.at.replace(" ", "T") + "Z").toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</td><td>${esc(r.name ?? r.discordId)}</td><td class="muted">${({ admin: "Admin", head: "Head", member: "Member" })[r.role] ?? esc(r.role)}</td><td>${esc(r.action)}</td><td>${esc(r.detail ?? "")}</td></tr>`).join("");
 
 let lastStatus = null;
-async function load() {
+// Data every tab needs, kept briefly so switching tabs doesn't reload it. Actions, Refresh and auto-refresh reload everything.
+let SHARED = null;            // { at, me, settings, admins, guildCheck, t }
+const TAB_DATA = new Map();   // one tab's own data: key -> { at, data }
+const SHARED_MS = 30000, TAB_MS = 60000;
+const quiet = (p) => { p.catch(() => {}); return p; }; // started early, awaited later: no unhandled-rejection noise
+
+/** opts.tabSwitch: reuse data loaded in the last 30 s (tab-only data: 60 s) and fetch only what this tab still needs. */
+async function load(opts = {}) {
   const app = $("app");
-  const me = await api("/api/me").catch(() => ({ loggedIn: false }));
-  renderHeader(me, "admin");
+  const reuse = !!opts.tabSwitch && !!SHARED && Date.now() - SHARED.at < SHARED_MS;
+  if (!opts.tabSwitch) TAB_DATA.clear();
+  let me, settingsP, adminsP, tP;
+  if (reuse) {
+    me = SHARED.me;
+    // During an event the Run tab always shows the latest bracket and results.
+    if (tab === "run" && LIVE_STATUSES.includes(lastStatus)) tP = api("/api/tournament");
+  } else {
+    // Start everything at once; the staff answers are only used once /api/me confirms this is staff.
+    settingsP = quiet(api("/api/admin/settings")); adminsP = quiet(api("/api/admin/admins")); tP = quiet(api("/api/tournament"));
+    me = await api("/api/me").catch(() => ({ loggedIn: false }));
+    renderHeader(me, "admin");
+  }
   if (gatePage(me)) { $("tabs").innerHTML = ""; return (app.innerHTML = gatePage(me)); }
   if (!me.loggedIn) { $("tabs").innerHTML = ""; return (app.innerHTML = `<div class="box"><p>Sign in to continue.</p><a class="btn primary" href="/auth/login">Sign in with Discord</a></div>`); }
   if (!me.isAdmin) { $("tabs").innerHTML = ""; return (app.innerHTML = me.staffPaused ? `<div class="banner warn">Your staff access was paused because you weren't in the RSC Discord when you signed in. Ask an RSC Admin to restore it (an Events Committee Head can restore committee members).</div>` : `<div class="banner bad">Staff only.</div>`); }
@@ -505,22 +523,32 @@ async function load() {
   if (tab === "admins") tab = "team";
 
   const head = isHead();
+  // A tab's own data: reused for a minute when only switching tabs.
+  const tabData = (key, url) => {
+    const c = TAB_DATA.get(key);
+    if (opts.tabSwitch && c && Date.now() - c.at < TAB_MS) return c.data;
+    return api(url).then((d) => { TAB_DATA.set(key, { at: Date.now(), data: d }); return d; });
+  };
+  const players = head && tab === "players"; // overrides and links are only shown on the Players tab
   const [settings, { admins, guildCheck }, t, ov, lk, hist, audit, up] = await Promise.all([
-    api("/api/admin/settings"), api("/api/admin/admins"), api("/api/tournament"),
-    head ? api("/api/admin/overrides") : { overrides: [] }, head ? api("/api/admin/links" + (tab === "players" && PL_Q ? `?q=${encodeURIComponent(PL_Q)}` : "")) : { links: [] },
-    tab === "history" ? api("/api/admin/history") : null,
-    head && tab === "audit" ? api("/api/admin/audit") : null,
-    tab === "events" ? api("/api/admin/upcoming").catch((e) => ({ loadError: e.message })) : null,
+    reuse ? SHARED.settings : settingsP, reuse ? { admins: SHARED.admins, guildCheck: SHARED.guildCheck } : adminsP, tP ?? SHARED.t,
+    players ? tabData("overrides", "/api/admin/overrides") : { overrides: [] },
+    players ? tabData("links:" + PL_Q, "/api/admin/links" + (PL_Q ? `?q=${encodeURIComponent(PL_Q)}` : "")) : { links: [] },
+    tab === "history" ? tabData("history", "/api/admin/history") : null,
+    head && tab === "audit" ? tabData("audit", "/api/admin/audit") : null,
+    tab === "events" ? Promise.resolve(tabData("events", "/api/admin/upcoming")).catch((e) => ({ loadError: e.message })) : null,
   ]);
+  if (!reuse) SHARED = { at: Date.now(), me, settings, admins, guildCheck, t };
+  else SHARED.t = t;
   lastStatus = t.exists ? t.status : null;
   const overrides = ov.overrides, links = lk.links;
   if (!TABS.some(([k]) => k === tab)) tab = t.exists ? "run" : "setup";
   if (tab === "setup" && !t.exists) tab = "run";
 
   $("tabs").innerHTML = TABS.map(([k, l]) => `<button class="${k === tab ? "on" : ""}" data-tab="${k}">${l}</button>`).join("");
-  document.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => { tab = b.dataset.tab; try { localStorage.setItem(TAB_KEY, tab); } catch { /* */ } load(); }));
+  document.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => { tab = b.dataset.tab; try { localStorage.setItem(TAB_KEY, tab); } catch { /* */ } load({ tabSwitch: true }); }));
   app.innerHTML = { run: () => runTab(t), setup: () => setupTab(t, settings), season: () => seasonTab(settings), history: () => historyTab(hist), players: () => playersTab(settings, overrides, links), team: () => teamTab(admins, guildCheck), audit: () => auditTab(audit?.entries ?? []), events: () => eventsTab(up, t) }[tab]();
-  markUpdated();
+  if (!reuse) markUpdated();
 
   /** Run fn; on success toast + reload, on error show banner. */
   const guard = (msgId, fn, done) => async () => {
@@ -640,7 +668,7 @@ async function load() {
   on("doSwap", rv(() => api("/api/admin/review/swap", "POST", { a: $("swapA").value, b: $("swapB").value }), "Swapped."));
   on("doPlace", rv(() => api("/api/admin/review/place", "POST", { rscId: $("placeWho").value || $("placeRsc").value.trim(), teamId: Number($("placeTeam").value) }), "Placed."));
   on("rebalance", rv(async () => { if (!confirm("Re-run balancing? Manual swaps will be lost.")) throw new Error("Cancelled."); await api("/api/admin/review/rebalance", "POST", $("rebalance").dataset.bracket ? { bracketId: Number($("rebalance").dataset.bracket) } : {}); }, "Rebalanced."));
-  document.querySelectorAll("[data-btab]").forEach((b) => (b.onclick = () => { setBracketTab(BTAB_KEY, b.dataset.btab); load(); }));
+  document.querySelectorAll("[data-btab]").forEach((b) => (b.onclick = () => { setBracketTab(BTAB_KEY, b.dataset.btab); load({ tabSwitch: true }); }));
   document.querySelectorAll("[data-jump]").forEach((b) => (b.onclick = () => {
     JUMP_SERIES = Number(b.dataset.jump);
     if (document.querySelector(`[data-series="${JUMP_SERIES}"]`)) return openJump(); // already on that bracket
@@ -854,7 +882,7 @@ async function load() {
     await api("/api/admin/settings", "PUT", { maintenance: { on: turningOn, message: $("maintMsg").value } });
   }, "Maintenance mode updated."));
   on("maintSave", guard("maintStatus", () => api("/api/admin/settings", "PUT", { maintenance: { on: true, message: $("maintMsg").value } }), "Message updated."));
-  on("refresh", async () => { const r = await api("/api/admin/refresh", "POST"); $("status").innerHTML = sheetStatus(r.status); toast("Sheet re-read."); });
+  on("refresh", async () => { const r = await api("/api/admin/refresh", "POST"); $("status").innerHTML = sheetStatus(r.status); r.refreshError ? banner($("sheetMsg"), r.refreshError) : toast("Sheet re-read."); });
   on("saveTiers", guard("tierMsg", () => api("/api/admin/settings", "PUT", { tierOrder: $("tiers").value.split("\n") }), "Tier order saved."));
   on("fillTiers", () => {
     const found = settings.status?.tiersFound ?? [];
