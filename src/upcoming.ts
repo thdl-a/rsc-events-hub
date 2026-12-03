@@ -84,6 +84,8 @@ export interface DiscordCtx {
   /** Site address, for the link back. */
   origin: string;
   discordId: string;
+  /** The caller's staff role: an event a committee member starts needs approval before its bracket starts. */
+  role: "admin" | "head" | "member";
 }
 
 const WEBHOOK_RE = /^https:\/\/(?:(?:ptb|canary)\.)?discord(?:app)?\.com\/api\/webhooks\/\d{15,25}\/[\w-]{20,120}$/;
@@ -350,12 +352,13 @@ export async function handleUpcomingAdmin(req: Request, db: D1Database, path: st
     // One atomic step: empty the lobbies (a new event's rooms start again at RSC100), then create the tournament.
     // The delete only runs when no tournament exists, so pressing Start while one is running never touches its lobbies.
     const [madeR] = await batchClearingLobbies(db, [
-      db.prepare("INSERT OR IGNORE INTO tournament (id, name, status, config) VALUES (1, ?, 'draft', ?)").bind(ev.title, JSON.stringify(v.cfg)),
+      db.prepare("INSERT OR IGNORE INTO tournament (id, name, status, config, created_by, needs_approval) VALUES (1, ?, 'draft', ?, ?, ?)").bind(ev.title, JSON.stringify(v.cfg), cx.discordId, cx.role === "member" ? 1 : 0),
     ], " WHERE NOT EXISTS (SELECT 1 FROM tournament WHERE id = 1)");
     if (!madeR.meta.changes) return json({ error: "A tournament already exists. Only one at a time: finish or clear it first." }, 409);
     await db.prepare("UPDATE upcoming_events SET status = 'started', updated_at = datetime('now') WHERE id = ?").bind(id).run();
     const cleared = startPast ? "The start time had passed" : closePast ? "The signups close time had passed" : null;
-    return json({ ok: true, ...(cleared ? { note: `${cleared}, so it wasn't copied. Set new times in Setup before opening signups.` } : {}) });
+    const notes = [cleared && `${cleared}, so it wasn't copied. Set new times in Setup before opening signups.`, cx.role === "member" && "A Committee Head or an Admin has to approve this event before the bracket can start."].filter(Boolean);
+    return json({ ok: true, ...(notes.length ? { note: notes.join(" ") } : {}) });
   }
 
   // A started event whose draft was deleted (or never run) can go back to the upcoming list and be managed again.

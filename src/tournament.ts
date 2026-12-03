@@ -79,10 +79,31 @@ export const DEFAULT_CONFIG: Config = {
   season: null, eventNumber: null, official: true, test: false,
 };
 
-export interface TournamentRow { name: string; status: Status; config: Config; exported: number; eventId: number | null }
+export interface TournamentRow {
+  name: string; status: Status; config: Config; exported: number; eventId: number | null;
+  /** Created by an Events Committee Member: a Head or an Admin approves it before the bracket can start. */
+  approval: { needed: boolean; approvedBy: string | null; approvedName: string | null };
+  /** The name and settings exactly as stored: an approval is for this version only. */
+  stored: { name: string; config: string };
+}
+
+/** Who is making a staff request (for rules that depend on the role). */
+export interface StaffWho { discordId: string; name: string; role: "admin" | "head" | "member" }
+
+export const AWAITING_APPROVAL = "This event is waiting approval from the Events Committee Head or an RSC Admin.";
+
+/** Short fingerprint of the stored name and settings, so an approval is for the version the approver saw. */
+async function eventRev(s: { name: string; config: string }): Promise<string> {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s.name + "\u0000" + s.config));
+  return [...new Uint8Array(d).slice(0, 8)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** The same settings, whatever the key order (to tell a real change from pressing Save again). */
+const canon = (v: unknown): string => Array.isArray(v) ? `[${v.map(canon).join(",")}]`
+  : v && typeof v === "object" ? `{${Object.keys(v).sort().map((k) => JSON.stringify(k) + ":" + canon((v as Record<string, unknown>)[k])).join(",")}}` : JSON.stringify(v ?? null);
 
 export async function getTournament(db: D1Database): Promise<TournamentRow | null> {
-  const r = await db.prepare("SELECT name, status, config, exported, event_id FROM tournament WHERE id = 1").first<{ name: string; status: Status; config: string; exported: number; event_id: number | null }>();
+  const r = await db.prepare("SELECT name, status, config, exported, event_id, needs_approval, approved_by, approved_name FROM tournament WHERE id = 1").first<{ needs_approval: number; approved_by: string | null; approved_name: string | null; name: string; status: Status; config: string; exported: number; event_id: number | null }>();
   if (!r) return null;
   let cfg: Partial<Config> & { division?: string | null } = {};
   try { cfg = JSON.parse(r.config); } catch { /* defaults */ }
@@ -96,7 +117,7 @@ export async function getTournament(db: D1Database): Promise<TournamentRow | nul
     await closeSignups(db);
     r.status = "signups_closed";
   }
-  return { name: r.name, status: r.status, exported: r.exported, eventId: r.event_id, config: { ...DEFAULT_CONFIG, ...cfg, bestOf: { ...DEFAULT_CONFIG.bestOf, ...cfg.bestOf } } };
+  return { name: r.name, status: r.status, exported: r.exported, eventId: r.event_id, approval: { needed: !!r.needs_approval, approvedBy: r.approved_by, approvedName: r.approved_name }, stored: { name: r.name, config: r.config }, config: { ...DEFAULT_CONFIG, ...cfg, bestOf: { ...DEFAULT_CONFIG.bestOf, ...cfg.bestOf } } };
 }
 
 /** signups_open → signups_closed. Invites nobody accepted are dropped; the team then shows as short in review. */
@@ -439,6 +460,9 @@ async function buildView(db: D1Database, t: TournamentRow, discordId: string | n
   }
   return {
     exists: true, name: t.name, status: t.status, config: cfg, eventId: t.eventId, auto,
+    // Staff only: whether a Head or an Admin still has to approve this event before the bracket starts.
+    // rev: the version shown, sent back with Approve so a Head never approves settings they didn't see.
+    ...(isAdmin && t.approval.needed ? { approval: { approved: !!t.approval.approvedBy, by: t.approval.approvedName, rev: await eventRev(t.stored) } } : {}),
     // Levels that get a bracket, high → low (labels), for split events.
     levels: split ? offeredKeys(cfg.split, await tierOrder(db), cfg.offered).map((k) => keyLabel(cfg.split, k)) : null,
     brackets: bracketList,
@@ -653,7 +677,7 @@ export async function handleTournamentPublic(req: Request, db: D1Database, disco
 // ---------- admin endpoints ----------
 
 /** Caller has already verified admin. Returns null if path isn't ours. */
-export async function handleTournamentAdmin(req: Request, db: D1Database, path: string): Promise<Response | null> {
+export async function handleTournamentAdmin(req: Request, db: D1Database, path: string, who: StaffWho): Promise<Response | null> {
   // Admin rename (any time; same rules, blank = random).
   const rn = path.match(/^\/api\/admin\/teams\/(\d+)\/name$/);
   if (rn && req.method === "POST") {
@@ -671,10 +695,11 @@ export async function handleTournamentAdmin(req: Request, db: D1Database, path: 
     if (!name) return json({ error: "Name is required." }, 400);
     // Season and event number stay blank = automatic: worked out when the event is saved to history, so they never go stale.
     const cfg = body?.test === true ? { ...DEFAULT_CONFIG, test: true, official: false } : { ...DEFAULT_CONFIG };
+    const needsApproval = who.role === "member" && !cfg.test; // test events never count, so they need no approval
     await batchClearingLobbies(db, [ // a new event: room numbers start again at RSC100
-      db.prepare("INSERT INTO tournament (id, name, status, config) VALUES (1, ?, 'draft', ?)").bind(name, JSON.stringify(cfg)),
+      db.prepare("INSERT INTO tournament (id, name, status, config, created_by, needs_approval) VALUES (1, ?, 'draft', ?, ?, ?)").bind(name, JSON.stringify(cfg), who.discordId, needsApproval ? 1 : 0),
     ]);
-    return json({ ok: true });
+    return json({ ok: true, ...(needsApproval ? { note: "A Committee Head or an Admin has to approve this event before the bracket can start." } : {}) });
   }
 
   if (path === "/api/admin/tournament" && req.method === "PUT") {
@@ -691,7 +716,31 @@ export async function handleTournamentAdmin(req: Request, db: D1Database, path: 
       return json({ error: "Can't change team size, signup type or how teammates join after players have signed up." }, 400);
     const name = body.name !== undefined ? String(body.name).trim().slice(0, 100) : t.name;
     if (!name) return json({ error: "Name is required." }, 400);
-    await db.prepare("UPDATE tournament SET name = ?, config = ? WHERE id = 1").bind(name, JSON.stringify(v.cfg)).run();
+    // A member really changing the name or settings of an event that needs approval: any approval is cancelled in the
+    // same write, so one given a moment earlier (for the old settings) can't carry over. Saving unchanged keeps it.
+    const cur = validateConfig(t.config, await tierOrder(db));
+    const changed = name !== t.name || "error" in cur || canon({ ...cur.cfg, test: t.config.test, official: t.config.official }) !== canon(v.cfg);
+    const unapprove = who.role === "member" && t.approval.needed && changed;
+    await db.prepare(`UPDATE tournament SET name = ?, config = ?${unapprove ? ", approved_by = NULL, approved_name = NULL, approved_at = NULL" : ""} WHERE id = 1`).bind(name, JSON.stringify(v.cfg)).run();
+    return json({ ok: true, ...(unapprove && t.approval.approvedBy ? { note: "Saved. The event now needs approving again before the bracket can start." } : {}) });
+  }
+
+  // A Head or an Admin approves an event a committee member created (members are refused before this, in handleAdmin).
+  if (path === "/api/admin/tournament/approve" && req.method === "POST") {
+    const t = await getTournament(db);
+    if (!t) return json({ error: "No tournament" }, 404);
+    if (who.role === "member") return json({ error: "Only an Events Committee Head or an Admin can approve an event." }, 403);
+    if (!t.approval.needed) return json({ error: "This event doesn't need approval." }, 400);
+    if (t.approval.approvedBy) return json({ error: `Already approved by ${t.approval.approvedName ?? "staff"}.` }, 400);
+    if (["live", "complete", "exported"].includes(t.status)) return json({ error: "The bracket has already started." }, 400);
+    // Only the version the approver was shown: refused if the name or settings changed since their page loaded.
+    const seen = (await readBody<{ rev?: string }>(req))?.rev;
+    const changedMsg = "The event changed since your page loaded. Check the new details, then approve again.";
+    if (!seen || seen !== (await eventRev(t.stored))) return json({ error: changedMsg }, 409);
+    // The same check inside the write, so a change (or another approval) landing in between can't slip through.
+    const res = await db.prepare("UPDATE tournament SET approved_by = ?, approved_name = ?, approved_at = datetime('now') WHERE id = 1 AND needs_approval = 1 AND approved_by IS NULL AND name = ? AND config = ?")
+      .bind(who.discordId, who.name, t.stored.name, t.stored.config).run();
+    if (!res.meta.changes) return json({ error: "The event changed or was approved by someone else just now. Refresh and check it." }, 409);
     return json({ ok: true });
   }
 
@@ -713,11 +762,15 @@ export async function handleTournamentAdmin(req: Request, db: D1Database, path: 
       if (t.status === "signups_open") await closeSignups(db);
     } else if (next === "live") {
       if (t.status !== "team_review") return json({ error: "The bracket starts from team review." }, 400);
+      // Created by a committee member: a Head or an Admin must approve it first. Their own Start counts as approving.
+      if (t.approval.needed && !t.approval.approvedBy && who.role === "member") return json({ error: AWAITING_APPROVAL }, 403);
       // Formats per bracket: { formats: { [bracketId]: "single" | "double" | "groups" } }. `format` sets all (single-bracket shorthand).
       const formats: Record<string, string> = { ...(body?.formats ?? {}) };
       let err;
       try { err = await goLive(db, t, formats, body?.format ?? "single"); } catch { return json({ error: "Player records unavailable. Try again shortly." }, 503); }
       if (err) return json({ error: err }, 400);
+      if (t.approval.needed && !t.approval.approvedBy)
+        await db.prepare("UPDATE tournament SET approved_by = ?, approved_name = ?, approved_at = datetime('now') WHERE id = 1 AND approved_by IS NULL").bind(who.discordId, who.name).run();
     } else if (t.status === "team_review") {
       if (next !== "signups_closed") return json({ error: "From team review: start the bracket, or go back to signups closed." }, 400);
       await undoReview(db, t);

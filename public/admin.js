@@ -167,18 +167,22 @@ function runTab(t) {
   </tbody></table></div></div>` : "";
 
   const showBracket = live && curB?.bracket;
+  const waiting = !!t.approval && !t.approval.approved; // a member's event a Head or an Admin hasn't approved yet
   return `
   <div class="box">
     <div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(t.name)} <span class="count">· ${modeText(c)}</span></h2><span class="pill ${STATUS_PILL[t.status] ?? ""}">${STATUS_LABEL[t.status]}</span></div>
     <ol class="steps" style="margin-top:10px">${STEPS.map((s, i) => `<li class="${i === idx ? "on" : i < idx ? "past" : ""}">${STATUS_LABEL[s]}</li>`).join("")}</ol>
     <div class="row">
-      ${next ? `<button class="primary" data-status="${next}">${NEXT_LABEL[next]}${next === "live" && multi ? "s" : ""} →</button>` : ""}
+      ${next && !(next === "live" && waiting && !isHead()) ? `<button class="primary" data-status="${next}">${NEXT_LABEL[next]}${next === "live" && multi ? "s" : ""} →</button>` : ""}
+      ${waiting && isHead() && !live ? `<button id="approveT">Approve event</button>` : ""}
       ${back && !(t.status === "complete" && !isHead()) ? `<button data-status="${back}">← Back to ${STATUS_LABEL[back]}</button>` : ""}
       ${t.status === "draft" && isHead() ? `<button class="link danger" id="delT">Delete draft</button>` : ""}
       ${t.status === "complete" && t.eventId ? `<a class="btn" href="/api/admin/events/${t.eventId}/export">Export .xlsx</a>` : ""}
       ${t.status === "complete" || c.test ? `<button class="danger" id="clearT">${c.test ? "Clear test event" : "Clear tournament…"}</button>` : ""}
     </div>
     ${c.test ? testPanel(t) : ""}
+    ${waiting && !live ? `<div class="banner warn" id="approvalMsg">${isHead() ? "A committee member created this event. Approve it (or start the bracket yourself, which approves it) before it can go live." : "This event is waiting approval from the Events Committee Head or an RSC Admin."}</div>` : ""}
+    ${t.approval?.approved && !live ? `<p class="note">Approved by ${esc(t.approval.by ?? "staff")}.</p>` : ""}
     ${timingBanner(t)}
     ${t.status === "complete" && !c.test ? `<div class="banner ok">Finished and saved to history${c.official === false ? " as unofficial (not counted in stats)" : ""}${t.eventId ? ` (<a href="/stats?event=${t.eventId}">event page</a>)` : ""}. Result changes from now on update the saved copy. Export the results to Excel first if you want a copy, then clear the tournament to start the next one; its history stays.</div>` : ""}
     ${next === "live" && flagged ? `<div class="banner warn">${flagged} team(s) need fixing before the bracket can start.</div>` : ""}
@@ -552,7 +556,7 @@ async function load(opts = {}) {
 
   /** Run fn; on success toast + reload, on error show banner. */
   const guard = (msgId, fn, done) => async () => {
-    try { await fn(); if (done) toast(done); load(); }
+    try { const r = await fn(); if (done || r?.note) toast(r?.note ?? done); load(); } // the server's note (e.g. approval) wins
     catch (e) { if (e.message !== "Cancelled.") banner($(msgId), e.message); }
   };
   const on = (id, fn) => { if ($(id)) $(id).onclick = fn; };
@@ -615,6 +619,10 @@ async function load(opts = {}) {
       await api(`/api/admin/events/${b.dataset.edel}`, "DELETE");
     }, "Event deleted from history.")));
   }
+  on("approveT", guard("tMsg", async () => {
+    if (!confirm(`Approve "${t.name}"? Committee members can then start its bracket.`)) throw new Error("Cancelled.");
+    await api("/api/admin/tournament/approve", "POST", { rev: t.approval.rev });
+  }, "Event approved."));
   document.querySelectorAll("[data-status]").forEach((b) => (b.onclick = guard("tMsg", async () => {
     const s = b.dataset.status;
     if (s === "team_review" && !confirm(`Start team review?${t.status === "signups_open" ? " Signups close now." : ""}${c.signupType === "team" ? "" : " Solo players are auto-balanced into teams."} Players can still withdraw until the bracket starts.`)) throw new Error("Cancelled.");

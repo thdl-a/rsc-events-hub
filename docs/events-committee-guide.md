@@ -197,6 +197,8 @@ You cannot remove a team you are on, or add, move or remove yourself or your tea
 1. In Team review, pick a format for each bracket from the list below.
 2. Press **Start bracket**.
 
+**If you created the event:** an Events Committee Head or an RSC Admin has to approve it before its bracket can start. Until then the Run tab shows "This event is waiting approval from the Events Committee Head or an RSC Admin." and there is no **Start bracket** button. You can still set it up, open and close signups and review the teams. Ask a Head or an Admin to approve it; once they do, **Start bracket** appears. If you change the event's name or settings after it was approved, it needs approving again. Test events need no approval.
+
 The formats:
 
 - **Single elimination:** lose once and you are out. Works for any number of teams.

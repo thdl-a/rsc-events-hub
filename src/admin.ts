@@ -88,7 +88,15 @@ async function describe(db: D1Database, method: string, path: string, b: Record<
     const label = e?.title ?? deletedTitle ?? `event ${m[1]}`;
     return { action: m[2] === "announce" ? "Announced an upcoming event to Discord" : m[2] === "start" ? "Started an upcoming event" : m[2] === "reopen" ? "Returned an event to the upcoming list" : method === "DELETE" ? "Removed an upcoming event" : "Edited an upcoming event", detail: label };
   }
-  if (path === "/api/admin/tournament/status") return { action: "Changed tournament status", detail: String(x.status ?? "") };
+  if (path === "/api/admin/tournament/status") {
+    // Starting a member's event names who approved it (a Head's or an Admin's own Start approves it).
+    const a = x.status === "live" ? await db.prepare("SELECT approved_name AS n FROM tournament WHERE id = 1 AND needs_approval = 1").first<{ n: string | null }>() : null;
+    return { action: "Changed tournament status", detail: String(x.status ?? "") + (a ? ` (approved by ${a.n ?? "staff"})` : "") };
+  }
+  if (path === "/api/admin/tournament/approve") {
+    const t = await db.prepare("SELECT name FROM tournament WHERE id = 1").first<{ name: string }>();
+    return { action: "Approved the event to start", detail: t?.name ?? null };
+  }
   if (path === "/api/admin/tournament" && method === "POST") return { action: "Created a tournament", detail: String(x.name ?? "") };
   if (path === "/api/admin/tournament" && method === "PUT") return { action: "Saved tournament settings", detail: x.name ? String(x.name) : null };
   if (path === "/api/admin/tournament" && method === "DELETE") return { action: "Cleared the tournament", detail: null };
@@ -283,9 +291,9 @@ async function route(req: Request, db: D1Database, session: Session, role: Role,
     return json({ ...(await getSettings(db)), status: await sheetStatus(db) });
   }
 
-  const upAdmin = await handleUpcomingAdmin(req, db, path, { ...extra, discordId: session.discordId });
+  const upAdmin = await handleUpcomingAdmin(req, db, path, { ...extra, discordId: session.discordId, role });
   if (upAdmin) return upAdmin;
-  const tAdmin = await handleTournamentAdmin(req, db, path);
+  const tAdmin = await handleTournamentAdmin(req, db, path, { discordId: session.discordId, name: session.username, role });
   if (tAdmin) return tAdmin;
   const rAdmin = await handleReviewAdmin(req, db, path);
   if (rAdmin) return rAdmin;

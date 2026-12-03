@@ -122,7 +122,10 @@ for (const p of P4) await call(p.c, "POST", "/api/tournament/signup");
 ok((await call(M, "POST", "/api/admin/tournament/status", { status: "signups_closed" })).ok, "member: open check-in");
 ok((await call(M, "POST", "/api/admin/tournament/status", { status: "team_review" })).ok, "member: team review");
 let v = await view();
-ok((await call(M, "POST", "/api/admin/tournament/status", { status: "live", formats: fm(v, "single") })).ok, "member: start bracket");
+{ const r = await call(M, "POST", "/api/admin/tournament/status", { status: "live", formats: fm(v, "single") });
+  ok(!r.ok && /waiting approval/.test(r.error ?? ""), "member: can't start their own event's bracket before approval", r); }
+ok((await call(A, "POST", "/api/admin/tournament/approve", { rev: (await call(A, "GET", "/api/tournament")).approval?.rev })).ok, "head: approves the member's event");
+ok((await call(M, "POST", "/api/admin/tournament/status", { status: "live", formats: fm(v, "single") })).ok, "member: start bracket (once approved)");
 let b = await bv();
 v = await view();
 const myTeam = v.teams.find((t) => t.members.some((m) => m.rscId === memberPlayer.rsc)).id;

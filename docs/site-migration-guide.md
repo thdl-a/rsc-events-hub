@@ -26,7 +26,7 @@ Players sign in with Discord, link their RSC account, sign up for events, get pl
 | Part | Detail |
 | :- | :- |
 | Runtime | One Cloudflare Worker (`src/index.ts`), TypeScript, no framework |
-| Database | Cloudflare D1, 24 migrations in `migrations/` (applied in order; the latest is `0024_sheet_cache.sql`) |
+| Database | Cloudflare D1, 25 migrations in `migrations/` (applied in order; the latest is `0025_event_approval.sql`) |
 | Front end | Plain HTML, CSS and JavaScript in `public/`, served as static assets. No build step, no framework, no external scripts or fonts |
 | Sign-in | Discord OAuth2 (`identify` plus `guilds.members.read`). The site is only usable by members of the RSC Discord server |
 | Sessions | Signed cookie (HMAC-SHA256), HTTP-only, SameSite=Lax, Secure, 7 days. No server-side session store |
@@ -220,7 +220,7 @@ These are Cloudflare's published limits at the time of writing; confirm them on 
 
 ### 7.3 Tests
 
-`tests/run.sh all` runs unit, end-to-end and browser suites against a throwaway local database on port 8788 (55 suites). `tests/gate/` holds the Discord server-check tests; they need a mock Discord and a second local server and are run by hand.
+`tests/run.sh all` runs unit, end-to-end and browser suites against a throwaway local database on port 8788 (57 suites). `tests/gate/` holds the Discord server-check tests; they need a mock Discord and a second local server and are run by hand.
 
 ### 7.4 Support and failure modes
 

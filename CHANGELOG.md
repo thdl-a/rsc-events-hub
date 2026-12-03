@@ -4,6 +4,9 @@
 
 First release candidate.
 
+### Event approval
+- An event created by an Events Committee Member needs an Events Committee Head's or an Admin's approval before its bracket can start. The member can still set it up, run signups and review teams; the Run tab tells them it is waiting. Heads and Admins get an **Approve event** button, and their own Start also approves it. The audit log records who approved it. A member changing the name or settings after approval needs it approved again. Events created by Heads and Admins, and test events, need none. Checked on the server, not only in the page. Migration `0025_event_approval.sql` (additive; apply before deploying).
+
 ### Speed
 - The Contracts sheet is copied into the database and read from there; Google is re-read in the background about every 10 minutes and the copy is rewritten only when the sheet changed. Before, any new Worker instance downloaded the whole sheet (850 KB) first, which made `/api/me` take about a second. If Google is down, the last copy stays in use, and the Refresh button says so. Migration `0024_sheet_cache.sql` (additive).
 - Switching Admin tabs reuses data loaded in the last 30 seconds and fetches only that tab's own data. Overrides and links load only on the Players tab. During an event the Run tab always refetches the bracket. Actions, Refresh and auto-refresh reload everything.

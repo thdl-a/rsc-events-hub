@@ -23,6 +23,8 @@ There are three roles. Admins look after the site itself. Events Committee Heads
 | Task | Admin | Events Committee Head | Events Committee Member |
 | :- | :- | :- | :- |
 | Set up, run and report events | Yes | Yes | Yes |
+| Start the bracket of an event they created | Yes | Yes | Only once a Head or an Admin approves it |
+| Approve an event a member created | Yes | Yes | No |
 | Add, announce and start upcoming events | Yes | Yes | Yes |
 | Substitute players, add late players, remove teams, export results, use test events | Yes | Yes | Yes |
 | Clear a finished tournament | Yes | Yes | Yes |
@@ -239,6 +241,8 @@ Every finished event is saved automatically and listed under **Archived events**
 ## Run and Setup tabs
 
 These work the same as for members: open signups, close them, review teams, start the bracket and report scores. The Events Committee guide has the step-by-step for each stage, and for test events, which are dry runs with made-up players that are never saved, counted or shown to the public. **Clear test event** removes everything one created.
+
+**Approving members' events.** An event created by an Events Committee Member (from **Create tournament** or **Start** on an upcoming event) can be set up, opened and reviewed as normal, but its bracket can't start until a Head or an Admin approves it. On the Run tab you see a yellow note and an **Approve event** button. Press it, or press **Start bracket** yourself, which also approves it. The audit log records who approved it, and the start line names the approver. If the member changes the event's name or settings after it was approved, it needs approving again. Events created by a Head or an Admin, and test events, need no approval.
 
 The demo (**Try the demo** on the sign-in page) shows the real pages with made-up sample data and saves nothing. Use it to show someone the site without touching a real event.
 
