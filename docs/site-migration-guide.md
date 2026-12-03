@@ -47,9 +47,11 @@ Players sign in with Discord, link their RSC account, sign up for events, get pl
 | :- | :- | :- |
 | **Admin** | Owns the site | Everything below, plus maintenance mode, Contracts sheet, tier order, adding or changing Heads and Admins, clearing the audit log |
 | **Events Committee Head** | Runs the events program | All of event work, seasons and points and archived events (audited), MMR overrides, identity links, Discord announcement settings, committee members, read the audit log, see who is online by name |
-| **Events Committee Member** | Hosts events | Set up, run and report events, test events, clear a finished event; cannot score or roster their own series or team |
+| **Events Committee Member** | Hosts events | Set up, run and report events, test events, clear a finished event; cannot score or roster their own series or team; events they create need a Head's or an Admin's approval before the bracket can start |
 
 Rules enforced by the server: nobody changes their own role or removes themselves; protected accounts cannot be demoted or removed; the last active Admin cannot be demoted, removed or paused (checked inside the database write, so two simultaneous requests cannot both succeed); a Head cannot touch a Head or an Admin. New admin routes are **Head-or-Admin by default** and members only reach routes on an explicit allowlist (`MEMBER_OK` in `src/admin.ts`); Admin-only routes are listed in `ADMIN_ONLY`.
+
+An event created by a Member needs approval from a Head or an Admin before its bracket can start (their own Start also approves it). The approval is for the exact version they saw, is cancelled when the member changes the name or settings, and is recorded in the audit log. Heads' and Admins' events and test events need none.
 
 Staff who sign in while not in the RSC Discord are **paused** (not deleted) and recorded in the audit log; protected staff and the last active Admin are never paused.
 
