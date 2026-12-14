@@ -48,7 +48,7 @@ const tierHeads = await pg.evaluate(() => {
 const rk = (t) => order.findIndex((x) => x.toLowerCase() === t.toLowerCase());
 ok(tierHeads.length >= 2 && tierHeads.every((t, i) => i === 0 || rk(tierHeads[i - 1]) < rk(t)), "signed-up list: a heading per tier, highest first", [tierHeads, order]);
 ok(await pg.evaluate(() => !!document.querySelector("#refreshBar:not([hidden]) #updatedAt")), "refresh bar is shown on the home page");
-ok(/^Last updated \d{1,2}:\d{2}:\d{2}/.test(await pg.$eval("#updatedAt", (e) => e.textContent)), "bar shows a last-updated time", await pg.$eval("#updatedAt", (e) => e.textContent));
+ok(/^Updated \d{1,2}:\d{2}/.test(await pg.$eval("#updatedAt", (e) => e.textContent)), "bar shows a last-updated time", await pg.$eval("#updatedAt", (e) => e.textContent));
 const first = await pg.$eval("#updatedAt", (e) => e.textContent);
 await wait(1100);
 await pg.click("#refreshBtn"); await wait(1200);
@@ -58,7 +58,7 @@ const barBox = await pg.$eval("#refreshBar", (e) => { const r = e.getBoundingCli
 const mainTop = await pg.$eval("main", (e) => e.getBoundingClientRect().top);
 ok(barBox.top < mainTop && barBox.h > 0, "the bar sits above the page content", [barBox, mainTop]);
 const modmail = await pg.$eval("footer a", (a) => ({ href: a.href, text: a.textContent, target: a.target }));
-ok(modmail.href === "https://discord.com/users/1489437974008565840" && modmail.text === "modmail" && modmail.target === "_blank", "footer: modmail links to the bot", modmail);
+ok(modmail.href === "https://discord.com/users/1489437974008565840" && modmail.text === "Message the modmail bot" && modmail.target === "_blank", "footer: modmail links to the bot", modmail);
 ok(await pg.$eval("footer a", (a) => a.dataset.app) === "discord://-/users/1489437974008565840", "footer: the link also carries the discord:// app address");
 // Desktop: nothing takes over, so after a moment the web page opens in a new tab.
 const opened = [];
@@ -156,7 +156,7 @@ sql("DELETE FROM mmr_overrides WHERE rsc_id IN ('SRCH001','SRCH002'); DELETE FRO
 // ===== Admin page refresh bar =====
 await api("POST", "/api/admin/tournament", { name: "Bar" });
 pg = await page("/admin", 1300);
-ok(await pg.evaluate(() => !!document.querySelector("#refreshBar:not([hidden])")) && /^Last updated/.test(await pg.$eval("#updatedAt", (e) => e.textContent)), "Admin page: Refresh bar with a last-updated time");
+ok(await pg.evaluate(() => !!document.querySelector("#refreshBar:not([hidden])")) && /^Updated \d/.test(await pg.$eval("#updatedAt", (e) => e.textContent)), "Admin page: Refresh bar with a last-updated time");
 const a1 = await pg.$eval("#updatedAt", (e) => e.textContent); await wait(1100); await pg.click("#refreshBtn"); await wait(1500);
 ok(await pg.$eval("#updatedAt", (e) => e.textContent) !== a1, "Admin page: Refresh updates the time");
 await pg.close();

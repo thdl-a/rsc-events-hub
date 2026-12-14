@@ -1,4 +1,21 @@
 // Shared bracket renderer (player + admin pages). Self-contained.
+
+/**
+ * Re-render `root` without losing each bracket's sideways scroll (auto-refresh redraws every minute).
+ * On the first draw, a bracket wider than its box scrolls to the round holding the viewer's ready series,
+ * or else the first round with a series still to play, so phone users land on what's happening now.
+ */
+function keepBracketScroll(root, draw) {
+  const before = [...root.querySelectorAll(".bracket")].map((b) => b.scrollLeft);
+  draw();
+  root.querySelectorAll(".bracket").forEach((b, i) => {
+    if (b.scrollWidth <= b.clientWidth) return;
+    if (before.length) { b.scrollLeft = before[i] ?? 0; return; }
+    const card = b.querySelector(".bs.mine") ?? [...b.querySelectorAll(".bs")].find((c) => /ready/.test(c.querySelector(".bn")?.textContent ?? ""));
+    const col = card?.closest(".bround");
+    if (col) b.scrollLeft = col.offsetLeft - b.offsetLeft;
+  });
+}
 function renderBracket(b, { admin = false, mine = null } = {}) {
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   if (!b) return "";
@@ -11,7 +28,7 @@ function renderBracket(b, { admin = false, mine = null } = {}) {
     const score = s.forfeit ? (s.forfeit === side ? "FF" : "W") : side === "a" ? s.scoreA : s.scoreB;
     const decided = s.winner !== null && s.status !== "bye";
     const won = decided && t && s.winner === t.id;
-    return `<div class="bt ${won ? "won" : ""} ${decided && !won ? "lost" : ""}">
+    return `<div class="bt ${won ? "won" : ""} ${decided && !won ? "lost" : ""} ${mine != null && t?.id === mine ? "me" : ""}">
       <span class="seed">${t?.seed ?? (s.bracket === "W" && t?.grp ? esc(t.grp) : "")}</span><span class="tn">${t ? esc(t.name) + (t.removed ? ' <span class="pill bad" title="Removed by staff: remaining series are forfeits">out</span>' : "") : s.status === "bye" ? "<em>bye</em>" : '<span class="muted">TBD</span>'}</span>
       <span class="sc">${s.status === "complete" ? esc(score ?? "") : ""}</span></div>`;
   };
@@ -24,11 +41,28 @@ function renderBracket(b, { admin = false, mine = null } = {}) {
     return `${len}${s.status === "ready" ? " · ready" : ""}`;
   };
   const editable = (s) => admin && s.status !== "bye" && s.teamA && s.teamB;
-  const isMine = (s) => mine != null && (s.teamA?.id === mine || s.teamB?.id === mine) && s.status === "ready";
+  const hasMine = (s) => mine != null && (s.teamA?.id === mine || s.teamB?.id === mine);
+  const isMine = (s) => hasMine(s) && s.status === "ready";
   const card = (s) => `<div class="bs ${s.report?.status === "disputed" ? "disputed" : ""} ${s.status === "bye" ? "byeS" : ""} ${isMine(s) ? "mine" : ""}"
       ${editable(s) ? `data-series="${s.id}" tabindex="0" role="button" aria-label="Edit ${esc(s.roundName)} series"` : ""}>
       ${line(s, "a")}${line(s, "b")}<div class="bn">${note(s)}</div></div>`;
-  const treeOf = (rs) => `<div class="bracket">${rs.map((r) => `<div class="bround"><h4>${esc(r[0].roundName)}</h4><div class="bcol">${r.map(card).join("")}</div></div>`).join("")}</div>`;
+  /**
+   * An elimination tree: every series sits in an equal-height slot of its round, so each slot's centre lines up
+   * with the two it is fed from. Wires are drawn by the slots: "join" when the next round has half as many series
+   * (pairs meet in a bracket shape), "straight" when it has as many (lower bracket, grand final). The viewer's
+   * team's road is drawn in gold: into every series it played, and out of every series it won.
+   */
+  const treeOf = (rs, wired = true) => `<div class="bracket${wired ? " wired" : ""}">${rs.map((r, i) => {
+    const next = rs[i + 1]?.length, prev = rs[i - 1]?.length;
+    const out = !wired || !next ? "" : next * 2 === r.length ? "join" : next === r.length ? "straight" : "";
+    const inn = !wired || !prev ? "" : r.length * 2 === prev ? "join" : "";
+    const slot = (s, j) => {
+      const cls = [out && `o-${out}`, out === "join" && (j % 2 ? "lo" : "hi"), inn && "i-join",
+        hasMine(s) && "p-in", hasMine(s) && s.winner === mine && s.status === "complete" && "p-out"].filter(Boolean).join(" ");
+      return `<div class="bslot ${cls}">${card(s)}</div>`;
+    };
+    return `<div class="bround${i === rs.length - 1 && wired ? " last" : ""}"><h4>${esc(r[0].roundName)}</h4><div class="bcol">${r.map(slot).join("")}</div></div>`;
+  }).join("")}</div>`;
   const tree = treeOf(rounds);
   if (b.double) return `<h4 class="phead" style="margin-top:0">Upper bracket</h4>${tree}
     <h4 class="phead">Lower bracket</h4>${treeOf(columns(b.series.filter((x) => x.bracket === "L")))}
@@ -41,7 +75,7 @@ function renderBracket(b, { admin = false, mine = null } = {}) {
     return `<div class="swiss"><table class="gtable"><thead><tr><th class="n">#</th><th>Team</th><th class="n">W–L</th><th class="n" title="Game difference">GD</th><th class="n" title="Opponents' total wins">Opp W</th><th></th></tr></thead>
       <tbody>${sw.table.map((r, i) => `<tr class="${r.status === "advanced" ? "adv" : ""} ${mine === r.id ? "me" : ""}"><td class="n">${i + 1}</td><td>${esc(r.name)}</td><td class="n">${r.w}–${r.l}</td><td class="n">${r.gd > 0 ? "+" : ""}${r.gd}</td><td class="n">${r.buch}</td><td>${pill(r.status)}</td></tr>`).join("")}</tbody></table>
       <p class="note">${sw.wins} wins to advance, ${sw.losses} losses and you're out. Each round pairs teams with the same record (no rematches). The next round is paired once every series in the current round is reported.</p>
-      ${treeOf(sr)}</div><h4 class="phead">Playoffs${sw.finished ? "" : " <span class=\"count\">(seeded when Swiss ends)</span>"}</h4>${tree}`;
+      ${treeOf(sr, false)}</div><h4 class="phead">Playoffs${sw.finished ? "" : " <span class=\"count\">(seeded when Swiss ends)</span>"}</h4>${tree}`;
   }
   if (!b.groups) return tree;
   // Groups format: a standings table + round-robin series per group, then the playoff tree.

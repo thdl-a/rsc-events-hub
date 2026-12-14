@@ -42,7 +42,7 @@ function renderHeader(me, page) {
     `<span class="acct"><span class="online" title="Sample number"><i></i>12 online</span>`,
     me?.loggedIn ? `<span class="who"><span class="who-label">Viewing as </span><b>${esc(me.playerName ?? "Demo player")}</b></span>` : "",
     `<button id="themeBtn" title="Theme">Theme: Auto</button>`,
-    `<a class="hbtn primary" href="/">Exit demo</a></span>`,
+    `<a class="hbtn hide-sm" href="/">Exit demo</a></span>`, // phones use the banner's Exit demo link
   ].join("");
   $("themeBtn").onclick = cycleTheme;
   applyTheme();

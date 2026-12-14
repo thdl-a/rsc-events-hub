@@ -88,7 +88,7 @@ const shot = async (who, url, file, w = 1300, tab = null, full = true) => {
   const t = await pg.evaluate(() => document.body.innerText); await pg.close(); return t;
 };
 let txt = await shot(null, "/stats", "t1-leaderboard");
-ok(/Leaderboard/.test(txt) && /Points: 1st 100/.test(txt) && /Season 28/.test(txt), "leaderboard page (logged out)");
+ok(/Leaderboard/.test(txt) && /How points work/.test(txt) && /Season 28/.test(txt), "leaderboard page (logged out)");
 txt = await shot(null, "/stats?tab=tiers&tier=Veteran", "t2-tiers");
 ok(/Leaderboard by tier/.test(txt) && /Veteran/.test(txt), "by-tier page");
 txt = await shot(null, "/stats?tab=events", "t3-events");

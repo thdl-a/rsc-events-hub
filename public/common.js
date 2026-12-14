@@ -21,12 +21,40 @@ function etToMs(date, hm) {
   return guess;
 }
 
-/** fetch JSON; throws Error(message) on failure. */
+const API_TIMEOUT = 15000;
+/**
+ * fetch JSON; throws Error(message) on failure. A request that gets no answer (offline, or slower than
+ * API_TIMEOUT) throws with e.offline set and a plain message, instead of hanging or saying "Failed to fetch".
+ */
 async function api(path, method = "GET", body) {
-  const res = await fetch(path, { method, headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), API_TIMEOUT);
+  let res;
+  try {
+    res = await fetch(path, { method, signal: ctl.signal, headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+  } catch (err) {
+    const e = new Error(ctl.signal.aborted ? "The server took too long to answer." : navigator.onLine === false ? "You're offline." : "Couldn't reach the events site.");
+    e.offline = true; e.cause = err; throw e;
+  } finally { clearTimeout(timer); }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) { const e = new Error(data.error || `Request failed (${res.status})`); e.data = data; e.status = res.status; if (data.needsConfirm) e.needsConfirm = true; if (data.gate) e.gate = data.gate; throw e; }
+  if (!res.ok) {
+    const msg = data.error || (res.status === 429 ? "Too many requests. Wait a moment and try again." : res.status >= 500 ? "The events site had a problem. Try again in a moment." : `Request failed (${res.status})`);
+    const e = new Error(msg); e.data = data; e.status = res.status; if (data.needsConfirm) e.needsConfirm = true; if (data.gate) e.gate = data.gate; throw e;
+  }
   return data;
+}
+
+/** A page-level error with a way out: what went wrong and a Try again button (calls retry, or reloads). */
+function errorBox(err, retry) {
+  const id = "retry" + Math.random().toString(36).slice(2, 8);
+  setTimeout(() => { const b = $(id); if (b) b.onclick = async () => { b.disabled = true; b.textContent = "Trying again…"; try { await (retry ?? (() => location.reload()))(); } finally { if (b.isConnected) { b.disabled = false; b.textContent = "Try again"; } } }; });
+  return `<div class="box errbox" role="alert"><h2>Couldn't load this page</h2><p>${esc(err?.message ?? err)}${err?.offline ? " Check your connection." : ""}</p>
+    <button class="primary" id="${id}">Try again</button></div>`;
+}
+
+/** The first-load placeholder: says what is loading, and admits it when the server is slow. */
+function slowNotice(el, after = 6000) {
+  setTimeout(() => { if (el?.isConnected && el.classList.contains("loading")) el.textContent = "Still loading… the server is slow right now."; }, after);
 }
 
 /**
@@ -66,13 +94,38 @@ function refreshBar(load) {
   main.before(bar);
   $("refreshBtn").onclick = async () => {
     const b = $("refreshBtn"); b.disabled = true; b.textContent = "Refreshing…";
-    try { await load(); } catch { /* the page shows its own errors */ } finally { b.disabled = false; b.textContent = "↻ Refresh"; }
+    try { await load(); } catch (e) { markStale(e); } finally { b.disabled = false; b.textContent = "↻ Refresh"; }
   };
 }
+const clock = (d) => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit", timeZoneName: "short" }); // seconds, so a Refresh within the same minute visibly lands
+let lastGood = null;
 function markUpdated() {
   const bar = $("refreshBar"); if (!bar) return;
-  bar.hidden = false;
-  $("updatedAt").textContent = "Last updated " + new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
+  bar.hidden = false; lastGood = new Date();
+  const u = $("updatedAt"); u.className = "muted"; u.textContent = "Updated " + clock(lastGood);
+}
+/** A refresh failed but the page still shows the last good data: say so, instead of silently going stale. */
+function markStale(err) {
+  const u = $("updatedAt"); if (!u || !lastGood) return;
+  u.className = "warn";
+  u.textContent = `${err?.offline ? "Can't reach the site" : "Couldn't refresh"}. Showing data from ${clock(lastGood)}.`;
+}
+
+/**
+ * Before a redraw: if keyboard focus is on a control inside <main>, remember how to find that control again
+ * (its id, or its data-* / href attributes) and return a function that refocuses its replacement.
+ */
+function focusKey() {
+  const a = document.activeElement;
+  if (!a || a === document.body || !a.closest("main") || !a.matches(":focus-visible")) return null;
+  let sel = a.id ? `#${CSS.escape(a.id)}` : null;
+  if (!sel && a.tagName === "SUMMARY" && a.parentElement?.dataset.uid) sel = `details[data-uid="${CSS.escape(a.parentElement.dataset.uid)}"] > summary`;
+  if (!sel) {
+    const attrs = ["data-act", "data-series", "data-btab", "data-team", "data-tab", "data-sort", "data-div", "data-tier", "href"].filter((n) => a.hasAttribute(n));
+    if (attrs.length) sel = a.tagName.toLowerCase() + attrs.map((n) => `[${n}="${CSS.escape(a.getAttribute(n))}"]`).join("");
+  }
+  if (!sel) return null;
+  return () => { const el = document.querySelector(`main ${sel}`); if (el && document.activeElement !== el) el.focus({ preventScroll: true }); };
 }
 
 /**
@@ -87,7 +140,8 @@ function autoRefresh(load, skip = () => false, every = () => 30000) {
     if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
     if ([...document.querySelectorAll("main input:not([type=checkbox]):not([type=radio]), main textarea")].some((x) => x.value !== x.defaultValue)) return; // half-typed score or name
     busy = true; last = Date.now();
-    try { await load(); } catch { /* try again next time */ } finally { busy = false; }
+    const back = focusKey(); // the redraw replaces the page; a keyboard user keeps their place
+    try { await load(); back?.(); } catch (e) { markStale(e); /* try again next time */ } finally { busy = false; }
   };
   setInterval(tick, 10000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(true); });
@@ -119,8 +173,10 @@ function gatePage(me, compact = false) {
   const join = esc(me.joinUrl || "https://discord.gg/rsc");
   const joinText = join.replace(/^https?:\/\//, "");
   const demo = `<a class="btn" href="/demo">Try the demo</a>`;
+  // Almost everyone here is a player who can't do anything but wait: the demo is the one useful thing, so it leads.
+  // Staff get a quiet link (not shown once signed in: a signed-in visitor here isn't staff).
   if (g === "maintenance") return heroBox("Down for maintenance", esc(me.message || "The events site is down for maintenance. Please check back soon."),
-    `${me.loggedIn ? "" : `<a class="btn primary" href="/auth/login">Staff sign in</a>`}${demo}`, "Staff can still sign in.");
+    `<a class="btn primary" href="/demo">Try the demo</a>`, me.loggedIn ? "The demo uses sample data, so you can look around while you wait." : `The demo uses sample data, so you can look around while you wait. Staff can still work on the site: <a href="/auth/login">Staff sign in</a>`);
   if (g === "guest") return heroBox("Join the RSC Discord", `You're signed in as <b>${esc(me.username ?? "")}</b>, but you're not in the RSC Discord server. The events site is for RSC members.`,
     `<a class="btn primary" href="${join}" target="_blank" rel="noopener">Join the RSC Discord</a><a class="btn" href="/auth/login">I've joined, sign in again</a>${demo}`,
     `Join the RSC Discord to use the events site: <a href="${join}" target="_blank" rel="noopener">${joinText}</a>`);
@@ -215,7 +271,7 @@ function bracketTab(store, brackets, fallback) {
   return brackets.some((b) => String(b.id) === v) || (v === "all" && brackets.length > 1) ? v : fallback;
 }
 function setBracketTab(store, v) { try { localStorage.setItem(store, String(v)); } catch { /* */ } }
-const tabsBar = (brackets, cur, withAll) => `<nav class="btabs" role="tablist">${withAll ? `<button data-btab="all" class="${cur === "all" ? "on" : ""}">All</button>` : ""}${brackets.map((b) => `<button data-btab="${b.id}" class="${String(b.id) === String(cur) ? "on" : ""}">${esc(b.name)}</button>`).join("")}</nav>`;
+const tabsBar = (brackets, cur, withAll) => `<div class="btabs" role="group" aria-label="Bracket">${withAll ? `<button data-btab="all" class="${cur === "all" ? "on" : ""}" aria-pressed="${cur === "all"}">All</button>` : ""}${brackets.map((b) => `<button data-btab="${b.id}" class="${String(b.id) === String(cur) ? "on" : ""}" aria-pressed="${String(b.id) === String(cur)}">${esc(b.name)}</button>`).join("")}</div>`;
 
 /** 1v1 divisions from tier order (high → low): top 3 Upper, bottom 3 Lower, rest Mid. */
 function divisions(order) {

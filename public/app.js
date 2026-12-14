@@ -40,6 +40,22 @@ function picker(container, max, onChange, direct = true) {
   draw();
 }
 
+// ---------- score entry (mirrors validScore / validFixedScore / validGrandFinal in src/bracket.ts) ----------
+
+const scoreHint = (fixed, need) => (fixed ? `Games won by each team. All ${fixed} games are played, so the two add up to ${fixed}.` : `Games won by each team. The winner has ${need}.`);
+/** "" when us–them is a finished series, else what's wrong with it. */
+function scoreProblem(box, us, them) {
+  const fixed = +box.dataset.fixed, need = +box.dataset.need, minUs = +box.dataset.minUs, minThem = +box.dataset.minThem;
+  if (us === "" || them === "") return scoreHint(fixed, need);
+  const a = Number(us), b = Number(them);
+  if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b < 0) return "Whole numbers only.";
+  if (a < minUs || b < minThem) return "Count the 1-0 upper bracket advantage in the score.";
+  if (fixed) return a + b !== fixed ? `All ${fixed} games are played: the two scores add up to ${fixed}.` : a === b ? "One team has to win more games." : "";
+  if (Math.max(a, b) !== need) return Math.max(a, b) > need ? `The series ends when a team reaches ${need}.` : `One team needs ${need} wins to finish the series.`;
+  if (a === b) return "One team has to win more games.";
+  return "";
+}
+
 // ---------- left column: you ----------
 
 function identityBox(me) {
@@ -75,8 +91,13 @@ function actionBoxes(t) {
     html += `<div class="series-card"><h3>Your series · ${esc(ms.roundName)}</h3><p style="margin:0 0 8px">vs <b>${esc(ms.opponent)}</b> <span class="muted">· ${ms.fixed ? (ms.bestOf === 1 ? "1 game" : `${ms.bestOf} games, play them all`) : `Bo${ms.bestOf}, first to ${need}`}</span></p>`;
     if (ms.lobby) html += lobbyLine(ms.lobby);
     if (ms.adv) html += `<p class="note" style="margin-top:0">${ms.adv === "us" ? "You start 1-0 (upper bracket advantage)." : `${esc(ms.opponent)} starts 1-0 (upper bracket advantage).`} Count that free game in the score you report.</p>`;
-    if (!r) html += `<div class="scorebox"><span>Us</span><input id="sUs" type="number" min="${minUs}" max="${max}" ${minUs ? 'value="1"' : ""} aria-label="Our wins"><span class="vs">–</span><input id="sThem" type="number" min="${minThem}" max="${max}" ${minThem ? 'value="1"' : ""} aria-label="Their wins"><span>Them</span></div>
-        <div class="row" style="margin-top:8px"><button class="primary" data-act="report" data-series="${ms.seriesId}">Report result</button></div><p class="note">The other team confirms it.</p>`;
+    // Each box is labelled with its team's name, so the order can't be mixed up; Report stays off until the score is a finished series.
+    const ours = t.teams.find((x) => x.id === me.teamId)?.name ?? "Your team";
+    if (!r) html += `<div class="scorebox" data-need="${need}" data-fixed="${ms.fixed ? ms.bestOf : 0}" data-min-us="${minUs}" data-min-them="${minThem}">
+        <label class="sb"><span class="sbn">${esc(ours)} <span class="muted">(you)</span></span><input id="sUs" type="number" inputmode="numeric" min="${minUs}" max="${max}" ${minUs ? 'value="1"' : ""} placeholder="0" aria-describedby="sHint"></label>
+        <label class="sb"><span class="sbn">${esc(ms.opponent)}</span><input id="sThem" type="number" inputmode="numeric" min="${minThem}" max="${max}" ${minThem ? 'value="1"' : ""} placeholder="0" aria-describedby="sHint"></label></div>
+        <p class="note" id="sHint" aria-live="polite">${scoreHint(ms.fixed ? ms.bestOf : 0, need)}</p>
+        <div class="row"><button class="primary" data-act="report" data-series="${ms.seriesId}" disabled>Report result</button></div><p class="note">The other team confirms it. You can retract it until they do.</p>`;
     else if (r.status === "disputed") html += `<div class="banner bad">Disputed (${r.us}-${r.them} for us). An admin will sort it out.${r.note ? `<div class="dnote">Your note: “${esc(r.note)}”</div>` : ""}</div>`;
     else if (r.byUs) html += `<div class="banner info">You reported <b>${r.us}-${r.them}</b>. Waiting for ${esc(ms.opponent)} to confirm.</div><button class="link" data-act="retract" data-series="${ms.seriesId}">Retract report</button>`;
     else html += `<div class="banner warn">${esc(ms.opponent)} reported <b>${r.us}-${r.them}</b> (us–them).</div>
@@ -166,7 +187,7 @@ function upcomingBlock(events) {
   const card = (e) => {
     const rows = [["Starts", fmt(e.startsAt)], ...(e.signupsOpenAt ? [["Signups open", fmt(e.signupsOpenAt)]] : []), ...(e.signupCloseAt ? [["Signups close", fmt(e.signupCloseAt)]] : [])];
     return `<details class="upc" data-uid="${e.id}"${UP_OPEN.has(e.id) ? " open" : ""}>
-      <summary><span class="upT"><b>${esc(e.title)}</b>${e.summary ? `<span class="muted upS">${esc(e.summary)}</span>` : ""}</span><span class="pill live" data-cd="${esc(e.startsAt)}">${countdown(e.startsAt)}</span></summary>
+      <summary><span class="upT"><b>${esc(e.title)}</b>${e.summary ? `<span class="muted upS">${esc(e.summary)}</span>` : ""}</span><span class="pill" data-cd="${esc(e.startsAt)}">${countdown(e.startsAt)}</span></summary>
       <div class="upB">${e.details ? `<p style="white-space:pre-line;margin:0 0 8px">${esc(e.details)}</p>` : ""}
         <div class="set">${rows.map(([k, v]) => `<span class="k">${k}</span><span class="v">${esc(v)}</span>`).join("")}</div>
         <p class="note" style="margin:8px 0 0">Signups open here when the event is set up.${e.announcementUrl ? ` <a class="btn" href="${esc(e.announcementUrl)}" target="_blank" rel="noopener">Discussion in Discord</a>` : ""}</p></div></details>`;
@@ -197,7 +218,7 @@ function homeCards(h, me, upcoming = []) {
         <p class="note" style="margin:8px 0 0"><a href="/stats?player=${encodeURIComponent(s.rscId)}">Your stats page</a></p>`
     : m.allTime ? `<p class="muted" style="margin:0">No events this season yet. All time: ${m.allTime.events} event${m.allTime.events === 1 ? "" : "s"}${m.allTime.titles ? `, ${m.allTime.titles} title${m.allTime.titles === 1 ? "" : "s"}` : ""}.</p>`
     : `<p class="muted" style="margin:0">No events played yet. Your first one will show up here.</p>`}</div>` : "";
-  const top = h.top?.length ? `<div class="box"><h3>Season top 5</h3><div class="scroll"><table><tbody>${h.top.map((p) => `<tr${p.rscId === me?.rscId ? ' class="ready"' : ""}><td class="n">${nth(p.rank)}</td><td class="nm"><a href="/stats?player=${encodeURIComponent(p.rscId)}">${esc(p.name)}</a></td><td class="n"><b>${p.points}</b></td></tr>`).join("")}</tbody></table></div>
+  const top = h.top?.length ? `<div class="box"><h3>Season top 5</h3><div class="scroll"><table><tbody>${h.top.map((p) => `<tr${p.rscId === me?.rscId ? ' class="me"' : ""}><td class="n">${nth(p.rank)}</td><td class="nm"><a href="/stats?player=${encodeURIComponent(p.rscId)}">${esc(p.name)}</a></td><td class="n"><b>${p.points}</b></td></tr>`).join("")}</tbody></table></div>
     <p class="note" style="margin:8px 0 0"><a href="/stats">Full leaderboard</a>${h.hof ? ` · All-time title leader: <a href="/stats?player=${encodeURIComponent(h.hof.rscId)}">${esc(h.hof.name)}</a> (${h.hof.titles})` : ""}</p></div>` : "";
   const how = `<details class="box"${m?.played ? "" : " open"}><summary><b>How events work</b></summary>
     <ul style="margin:8px 0 0;padding-left:18px">
@@ -222,7 +243,7 @@ function finalStandings(d, t, me) {
   return `<div class="box final"><h3>🏆 Final standings and points</h3>
     ${d.brackets.map((b) => `${multi ? `<h4 class="phead">${esc(b.name)}${b.weight !== 1 ? ` <span class="count">· points ×${b.weight}</span>` : ""}</h4>` : ""}
       <div class="scroll"><table><thead><tr><th>Finish</th><th>${solo ? "Player" : "Team"}</th>${solo ? "" : "<th>Players</th>"}<th class="n">Series</th><th class="n">Points</th></tr></thead><tbody>
-      ${b.entries.map((x) => `<tr${mine(x) ? ' class="ready"' : ""}><td>${finMedal(x.placement)} ${esc(x.place)}</td><td class="nm">${esc(solo ? (x.players[0]?.name ?? x.team) : x.team)}</td>${solo ? "" : `<td>${x.players.map((p) => esc(p.name)).join(", ")}</td>`}<td class="n">${x.sw}–${x.sl}</td><td class="n"><b>${finPts(x.points)}</b></td></tr>`).join("")}</tbody></table></div>`).join("")}
+      ${b.entries.map((x) => `<tr${mine(x) ? ' class="me"' : ""}><td>${finMedal(x.placement)} ${esc(x.place)}</td><td class="nm">${esc(solo ? (x.players[0]?.name ?? x.team) : x.team)}</td>${solo ? "" : `<td>${x.players.map((p) => esc(p.name)).join(", ")}</td>`}<td class="n">${x.sw}–${x.sl}</td><td class="n"><b>${finPts(x.points)}</b></td></tr>`).join("")}</tbody></table></div>`).join("")}
     <p class="note" style="margin:8px 0 0">${link}</p></div>`;
 }
 
@@ -259,7 +280,7 @@ function tournamentPanel(t, home, me, upcoming = [], standings = null) {
     : null;
 
   return `<div class="panel">
-    <div class="row" style="justify-content:space-between"><h2 style="margin:0;font-size:20px">${esc(t.name)}</h2><span class="pill ${STATUS_PILL[t.status] ?? ""}">${STATUS_LABEL[t.status] ?? t.status}</span></div>
+    <div class="row" style="justify-content:space-between"><h2 class="dtitle">${esc(t.name)}</h2><span class="pill ${STATUS_PILL[t.status] ?? ""}">${STATUS_LABEL[t.status] ?? t.status}</span></div>
     ${t.status === "complete" && t.eventId ? (standings ? finalStandings(standings, t, me) : `<div class="banner ok" style="margin-top:10px">🏆 Final standings and points are on the <a href="/stats?event=${t.eventId}">event page</a>.</div>`) : ""}
     ${c.description ? `<p style="white-space:pre-line">${esc(c.description)}</p>` : ""}
     ${c.test ? `<div class="banner warn" style="margin-top:10px">TEST EVENT: made-up players, nothing here is saved or counted.</div>` : ""}${c.official === false && !c.test ? `<div class="banner info" style="margin-top:10px">Unofficial event: results don't count toward stats or leaderboards.</div>` : ""}
@@ -278,7 +299,7 @@ function tournamentPanel(t, home, me, upcoming = [], standings = null) {
     ${bv ? `<div class="box"><h3>Bracket</h3>${renderBracket(bv, { mine: t.me?.teamId })}</div>` : ""}
     ${teams.length ? `<div class="box"><h3>Teams <span class="count">(${teams.length})</span></h3><div class="scroll"><table>
       <thead><tr>${bv ? `<th class="n">${bv.groups ? "Group" : "Seed"}</th>` : ""}<th>Team</th><th>Players</th></tr></thead>
-      <tbody>${teams.map((tm) => `<tr${tm.id === t.me?.teamId ? ' class="ready"' : ""}>${bv ? `<td class="n">${seedOf(tm.id) ?? ""}</td>` : ""}<td class="nm">${esc(tm.name)}${tm.removed ? ` <span class="pill bad">removed</span>` : ""}${split && !B.length && tm.level ? ` <span class="pill">${esc(tm.level)}</span>` : ""}</td><td><div class="names">${tm.members.map(name).join("")}</div>${tm.subs?.length ? `<div class="note">${tm.subs.map((x) => `${esc(x.in)} subbed in for ${esc(x.out)}`).join(" · ")}</div>` : ""}</td></tr>`).join("")}</tbody>
+      <tbody>${teams.map((tm) => `<tr${tm.id === t.me?.teamId ? ' class="me"' : ""}>${bv ? `<td class="n">${seedOf(tm.id) ?? ""}</td>` : ""}<td class="nm">${esc(tm.name)}${tm.removed ? ` <span class="pill bad">removed</span>` : ""}${split && !B.length && tm.level ? ` <span class="pill">${esc(tm.level)}</span>` : ""}</td><td><div class="names">${tm.members.map(name).join("")}</div>${tm.subs?.length ? `<div class="note">${tm.subs.map((x) => `${esc(x.in)} subbed in for ${esc(x.out)}`).join(" · ")}</div>` : ""}</td></tr>`).join("")}</tbody>
     </table></div></div>` : ""}
     ${t.players.length || !t.teams.length ? `<div class="box"><h3>${t.status === "team_review" ? "Not on a team yet" : "Signed up"} <span class="count">(${t.players.length})</span></h3>
       ${byLevel ?? (t.players.length ? byTier(t.players) : `<p class="muted" style="margin:0">Nobody yet.</p>`)}</div>` : ""}
@@ -289,8 +310,14 @@ function tournamentPanel(t, home, me, upcoming = [], standings = null) {
 // ---------- wiring ----------
 
 let lastStatus = null;
+/**
+ * An answer the server gave on purpose (signed out, blocked by the Discord check, not found) falls back to `alt`.
+ * No answer at all (offline, timeout, 5xx, rate limit) throws, so the page never pretends you're signed out
+ * or that there's no event just because the connection dropped.
+ */
+const soft = (p, alt) => p.catch((e) => { if (e.gate) return alt; /* maintenance / Discord check: the gate screen handles it */ if (e.offline || !e.status || e.status >= 500 || e.status === 429) throw e; return alt; });
 async function load() {
-  const [me, t, home, up] = await Promise.all([api("/api/me").catch(() => ({ loggedIn: false })), api("/api/tournament").catch(() => ({ exists: false })), api("/api/home").catch(() => null), api("/api/upcoming").catch(() => ({ events: [] }))]);
+  const [me, t, home, up] = await Promise.all([soft(api("/api/me"), { loggedIn: false }), soft(api("/api/tournament"), { exists: false }), api("/api/home").catch(() => null), api("/api/upcoming").catch(() => ({ events: [] }))]);
   const upcoming = up?.events ?? [];
   renderHeader(me, "home");
   const gp = gatePage(me);
@@ -310,21 +337,24 @@ async function load() {
   if (t.exists && t.status === "complete" && t.eventId) {
     if (FINAL.id !== t.eventId || !FINAL.data) FINAL = { id: t.eventId, data: await api(`/api/stats/archive/${t.eventId}`).catch(() => null) };
   } else FINAL = { id: null, data: null };
-  $("tournament").innerHTML = (t.exists ? upcomingBlock(upcoming) : "") + tournamentPanel(t, home, me, upcoming, FINAL.data);
+  // The event that is on now leads; what's coming next sits under it.
+  keepBracketScroll($("tournament"), () => { $("tournament").innerHTML = tournamentPanel(t, home, me, upcoming, FINAL.data) + (t.exists ? `<div style="height:12px"></div>${upcomingBlock(upcoming)}` : ""); });
   markUpdated();
   document.querySelectorAll("details.upc").forEach((d) => d.addEventListener("toggle", () => { const id = Number(d.dataset.uid); if (d.open) UP_OPEN.add(id); else UP_OPEN.delete(id); }));
 
   if ($("confirmLink")) $("confirmLink").onclick = async (e) => {
     e.target.disabled = true;
-    try { await api("/api/link/confirm", "POST"); toast("Account linked."); load(); }
+    try { await api("/api/link/confirm", "POST"); toast("Account linked."); load().catch(markStale); }
     catch (err) { e.target.disabled = false; banner($("linkMsg"), err.message); }
   };
   if (!t.exists) return;
   const c = t.config;
   const run = async (b, path, method = "POST", body, done) => {
     b.disabled = true;
-    try { await api(path, method, body); if (done) toast(done); load(); }
-    catch (err) { b.disabled = false; banner($("tMsg"), err.message); }
+    try { await api(path, method, body); }
+    catch (err) { b.disabled = false; banner($("tMsg"), err.offline ? `${err.message} Nothing was sent: try again.` : err.message); return; }
+    if (done) toast(done);
+    load().catch(markStale);
   };
   document.querySelectorAll("[data-act]").forEach((b) => (b.onclick = () => {
     const a = b.dataset.act, sid = b.dataset.series;
@@ -334,11 +364,25 @@ async function load() {
     if (a === "report") return run(b, `/api/series/${sid}/report`, "POST", { us: Number($("sUs").value), them: Number($("sThem").value) }, "Reported. Waiting for confirmation.");
     if (a === "confirm") return run(b, `/api/series/${sid}/confirm`, "POST", null, "Result confirmed.");
     if (a === "retract") return run(b, `/api/series/${sid}/retract`, "POST", null, "Report retracted.");
-    if (a === "dispute") { DISPUTE.open = Number(sid); DISPUTE.text = ""; DISPUTE.focus = true; return load(); } // open the note box; nothing is sent yet
-    if (a === "disputeCancel") { DISPUTE.open = null; DISPUTE.text = ""; return load(); }
+    if (a === "dispute") { DISPUTE.open = Number(sid); DISPUTE.text = ""; DISPUTE.focus = true; return load().catch(markStale); } // open the note box; nothing is sent yet
+    if (a === "disputeCancel") { DISPUTE.open = null; DISPUTE.text = ""; return load().catch(markStale); }
     if (a === "disputeSend") { const note = $("dNote").value; DISPUTE.open = null; DISPUTE.text = ""; return run(b, `/api/series/${sid}/dispute`, "POST", { note }, "Disputed. An admin will review."); }
     if (a === "accept" || a === "decline") return run(b, `/api/tournament/invites/${b.dataset.team}/${a}`, "POST", null, a === "accept" ? "Joined team." : "Invite declined.");
   }));
+  const sb = document.querySelector(".scorebox[data-need]");
+  if (sb) {
+    const btn = document.querySelector('[data-act="report"]');
+    const check = (final) => {
+      const p = scoreProblem(sb, $("sUs").value.trim(), $("sThem").value.trim());
+      btn.disabled = !!p;
+      const hint = $("sHint");
+      hint.textContent = p || `Report ${$("sUs").value}–${$("sThem").value}${Number($("sUs").value) > Number($("sThem").value) ? ", a win" : ", a loss"} for your team.`;
+      hint.className = `note ${p && final && $("sUs").value !== "" && $("sThem").value !== "" ? "bad" : ""}`;
+    };
+    $("sUs").oninput = $("sThem").oninput = () => check(false);
+    $("sUs").onblur = $("sThem").onblur = () => check(true);
+    check(false);
+  }
   if ($("dNote")) {
     $("dNote").oninput = (e) => { DISPUTE.text = e.target.value; $("dCount").textContent = [...e.target.value].length; };
     if (DISPUTE.focus) { $("dNote").focus(); DISPUTE.focus = false; }
@@ -348,7 +392,7 @@ async function load() {
     picker($("matePick"), c.teamSize - 1, (p) => { mates = p; $("createTeam").disabled = p.length !== c.teamSize - 1; }, DIRECT(c));
     $("createTeam").onclick = () => run($("createTeam"), "/api/tournament/team", "POST", { name: $("teamName").value, members: mates.map((m) => m.rscId) }, DIRECT(c) ? "Team created." : "Team created. Invites sent.");
   }
-  document.querySelectorAll("[data-btab]").forEach((b) => (b.onclick = () => { setBracketTab(PTAB_KEY, b.dataset.btab); load(); }));
+  document.querySelectorAll("[data-btab]").forEach((b) => (b.onclick = () => { setBracketTab(PTAB_KEY, b.dataset.btab); load().catch(markStale); }));
   if ($("saveName")) $("saveName").onclick = () => run($("saveName"), "/api/tournament/team/name", "POST", { name: $("renameTeam").value }, "Team name saved.");
   if ($("invitePick")) {
     let one = [];
@@ -357,6 +401,17 @@ async function load() {
   }
 }
 
-load();
+/** First load: on failure, an error with Try again across the full width (no data to fall back on yet). */
+async function start() {
+  try { await load(); }
+  catch (e) {
+    document.querySelector(".layout")?.classList.add("solo");
+    $("side").innerHTML = errorBox(e, start);
+    $("tournament").innerHTML = "";
+    if (!$("meta").innerHTML) renderHeader({ loggedIn: false, gate: "offline" }, "home");
+  }
+}
+slowNotice($("side").querySelector(".loading"));
+start();
 refreshBar(() => load());
 autoRefresh(load, () => !LIVE_STATUSES.includes(lastStatus), () => 60000); // everyone, every minute while an event is live
