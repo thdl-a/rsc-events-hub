@@ -79,6 +79,22 @@ main{padding:16px 16px 40px;max-width:1280px;margin:0 auto}
 nav + main{padding-top:0}
 footer{text-align:center;color:var(--muted);font-size:12.5px;padding:2px 16px 28px}
 footer b{color:var(--ink)}
+footer a{color:var(--focus)} /* amber, dark enough to read on the light theme */
+/* ---------- /privacy ---------- */
+.docPage{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px 16px}
+.docPage main{width:100%;max-width:640px;margin:0;padding:28px 24px;background:var(--panel);border:1px solid var(--line);border-radius:14px}
+.docPage .docLogo{display:block;height:72px;width:auto;margin:0 auto 10px}
+.docPage h1,.docPage h2{display:block;margin:0 0 4px;text-align:center;font-size:19px}
+.docPage h2{margin-bottom:14px;font-size:15px;font-weight:500;color:var(--muted)}
+.docPage h3{margin:18px 0 6px;font-size:15px}
+.docPage p{margin:0 0 14px}
+.docPage ul{margin:0 0 14px;padding-left:20px}
+.docPage li{margin-bottom:6px}
+.docPage footer{padding:0}
+:root[data-theme="dark"] .docPage main p,:root[data-theme="dark"] .docPage main li{color:#c3c8d0}
+:root[data-theme="dark"] .docPage main p.note{color:var(--muted)}
+:root[data-theme="dark"] .docPage a{color:var(--accent)}
+.docPage main{font-size:15px;line-height:1.5}
 @media (max-width:520px){main{padding:10px 8px 30px}nav{width:calc(100% - 16px);margin:8px auto 12px}header{padding:8px 10px}.panel,.box{padding:12px}}
 
 /* ---------- layout ---------- */
@@ -312,6 +328,7 @@ a.link{color:var(--muted);text-decoration:underline;font-size:13px;padding:0 2px
 .hero .btn.primary{background:var(--gradient) border-box;border-color:transparent;color:var(--onAccent)}
 .hero .fine{margin:20px 0 0;font-size:13px;color:rgba(255,255,255,.66)}
 .hero .fine a{color:var(--accent);white-space:nowrap}
+.hero .joinLine{display:block;font-size:16px;font-weight:600;line-height:1.5;color:var(--headInk)}
 .heroTiles{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--line);border-top:1px solid var(--line)}
 .heroTiles .hTile{background:var(--panel);padding:18px 22px}
 .heroTiles .hTile b{display:block;margin-bottom:4px;font-size:15px}

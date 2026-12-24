@@ -34,6 +34,8 @@ const redirect = (to: string, cookies: string[] = []) => {
   return new Response(null, { status: 302, headers: h });
 };
 
+const PRESENCE_DAYS = 30;
+
 function randomState(): string {
   const b = crypto.getRandomValues(new Uint8Array(16));
   return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
@@ -112,6 +114,8 @@ async function handleAuth(req: Request, env: Env, url: URL): Promise<Response> {
       member = r === "member";
       await syncStaff(env.DB, me.id, username, member);
     }
+    // Forget when people were last here after 30 days without a visit. Never blocks a sign-in.
+    try { await env.DB.prepare("DELETE FROM presence WHERE seen_at < ?").bind(Math.floor(Date.now() / 1000) - PRESENCE_DAYS * 86400).run(); } catch { /* tidied at the next sign-in */ }
     const cookie = await sessionCookie({ discordId: me.id, username, ...(gs.active ? { g: gs.active, m: member } : {}) }, env.SESSION_SECRET, secure);
     return redirect("/", [cookie, clearStateCookie(secure)]);
   }

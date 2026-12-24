@@ -10,6 +10,12 @@ First release candidate.
 - Theme and Sign out moved into an account menu at the top right.
 - Bracket tiles show the series length and status in a strip at the top, with small-capital round names.
 
+### Privacy
+- The footer and new `/privacy` page (Privacy Notice, linked in the footer) match RSC Lineups and RSC Trade Hub: unofficial, what is collected, where it goes, and who to DM to have it removed. This replaces the modmail link.
+- "Last seen" records older than 30 days are deleted whenever someone signs in.
+- The stats API no longer includes MMR. Staff still get it in the event export.
+- On HTTPS the sign-in cookies use the `__Host-` prefix, so another site on the same domain can't set them. Everyone has to sign in again once after the deploy.
+
 ### Event approval
 - An event created by an Events Committee Member needs an Events Committee Head's or an Admin's approval before its bracket can start. The member can still set it up, run signups and review teams; the Run tab tells them it is waiting. Heads and Admins get an **Approve event** button, and their own Start also approves it. The audit log records who approved it. A member changing the name or settings after approval needs it approved again. Events created by Heads and Admins, and test events, need none. Checked on the server, not only in the page. Migration `0025_event_approval.sql` (additive; apply before deploying).
 
@@ -36,7 +42,6 @@ First release candidate.
 - A finished event shows its full final standings and points at the top of the home page, in larger type, until the event is cleared.
 - A "Last updated · Refresh" bar on the home and Admin pages; the player page now refreshes every minute (was two).
 - A player who can't sign up is told to contact an Events Committee member or an Admin to be added by hand.
-- The footer's "modmail" is a link to the modmail bot.
 - Admin, Players tab: RSC ID is its own column left of the player, and a search box (name or RSC ID) filters both lists; the links search covers every link.
 - When no event is running, the home page shows the last event's champions, your own season card (rank, points, events, best finish), the season top 5 with the all-time title leader, and a short "How events work" guide.
 

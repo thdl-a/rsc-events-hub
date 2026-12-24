@@ -29,7 +29,10 @@ sql(`DELETE FROM audit_log; UPDATE settings SET discord_guild_home = NULL;
   INSERT INTO admins (discord_id, label, role, protected) VALUES ('${PROT}','prot','admin',1)`);
 
 // ---------- check off: unchanged ----------
+sql("INSERT OR REPLACE INTO presence (discord_id, name, seen_at) VALUES ('993000000000000801','old',unixepoch()-31*86400), ('993000000000000802','recent',unixepoch()-29*86400)");
 let L = await login(P1, "not");
+const seen = sql("SELECT discord_id d FROM presence WHERE discord_id IN ('993000000000000801','993000000000000802')").map((x) => x.d);
+ok(seen.length === 1 && seen[0] === "993000000000000802", "a sign-in deletes last-seen records older than 30 days and keeps newer ones", seen);
 ok(L.askedScope === "identify" && L.prompt === "none", "check off: only the identify permission is asked", L);
 ok(!!L.session && L.to === "/", "check off: a non-member still signs in", L);
 let me = await call(L.session, "GET", "/api/me");

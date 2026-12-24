@@ -368,6 +368,9 @@ export async function homeSummary(db: D1Database, rscId: string | null) {
   };
 }
 
+/** MMR is for staff only (they get it in the event export), so no stats answer carries it. */
+const noMmr = (d: unknown) => JSON.parse(JSON.stringify(d, (k, v) => (k === "mmr" ? undefined : v)));
+
 /** Public, read-only: /api/stats/... */
 export async function handleStats(req: Request, db: D1Database, url: URL): Promise<Response> {
   if (req.method !== "GET") return json({ error: "Not found" }, 404);
@@ -380,9 +383,9 @@ export async function handleStats(req: Request, db: D1Database, url: URL): Promi
   if (path === "/api/stats/archive") return json({ events: await eventsList(db, filters(url).season) });
   if (path === "/api/stats/hof") return json(await hallOfFame(db));
   const ev = path.match(/^\/api\/stats\/archive\/(\d+)$/);
-  if (ev) { const d = await eventDetail(db, Number(ev[1])); return d ? json(d) : json({ error: "Event not found." }, 404); }
+  if (ev) { const d = await eventDetail(db, Number(ev[1])); return d ? json(noMmr(d)) : json({ error: "Event not found." }, 404); }
   const pl = path.match(/^\/api\/stats\/players\/([A-Za-z0-9]{1,32})$/);
-  if (pl) { const d = await playerDetail(db, pl[1]); return d ? json(d) : json({ error: "No results for this player yet." }, 404); }
+  if (pl) { const d = await playerDetail(db, pl[1]); return d ? json(noMmr(d)) : json({ error: "No results for this player yet." }, 404); }
   return json({ error: "Not found" }, 404);
 }
 

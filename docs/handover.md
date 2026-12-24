@@ -15,9 +15,9 @@ Sign-in runs on a Discord application in the Discord Developer Portal. It belong
 
 Move the application to a **Discord Team** (Developer Portal, Teams, create a team, then the application's Settings, Transfer to a team) and add a second trusted owner. Do this while the current owner still has access.
 
-## The "modmail" link in the page footer
+## The footer and privacy page
 
-The footer on every page links "modmail" to the modmail bot's Discord profile: `https://discord.com/users/<bot user ID>`. On a computer a small script in `public/common.js` tries `discord://-/users/<bot user ID>` first (which launches the Discord app) and opens the web link if nothing took over; on a phone the normal link already opens the app. The player then presses Message. To point it at a different bot, replace the ID (in both the `href` and the `data-app`) in the footer of `public/index.html`, `public/admin.html`, `public/stats.html`, `public/demo/index.html` and `public/demo/stats.html`, then deploy. (To get a bot's ID: Discord, Settings, Advanced, Developer Mode on, then right-click the bot and Copy User ID.)
+The footer on every page names the Discord account to contact (`w.ntr`), as does `public/privacy.html`. A new owner should change the name in both. Keep `public/privacy.html` true: update it whenever the site stores something new.
 
 ## Discord announcements (optional)
 

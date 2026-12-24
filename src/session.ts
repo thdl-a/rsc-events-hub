@@ -60,12 +60,16 @@ export function getCookie(req: Request, name: string): string | null {
   return null;
 }
 
+/** On HTTPS the names carry the __Host- prefix: browsers then refuse a cookie of that name set by another site on the same domain. */
+const cookieName = (name: string, secure: boolean) => (secure ? "__Host-" : "") + name;
+const isSecure = (req: Request) => new URL(req.url).protocol === "https:";
+
 function cookie(name: string, value: string, maxAge: number, secure: boolean): string {
-  return `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure ? "; Secure" : ""}`;
+  return `${cookieName(name, secure)}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure ? "; Secure" : ""}`;
 }
 
 export async function readSession(req: Request, secret: string): Promise<Session | null> {
-  const token = getCookie(req, SESSION_COOKIE);
+  const token = getCookie(req, cookieName(SESSION_COOKIE, isSecure(req)));
   if (!token) return null;
   const value = await unsign(token, secret);
   if (!value) return null;
@@ -89,4 +93,4 @@ export function stateCookie(state: string, secure: boolean): string {
   return cookie(STATE_COOKIE, state, 600, secure);
 }
 export const clearStateCookie = (secure: boolean) => cookie(STATE_COOKIE, "", 0, secure);
-export const readStateCookie = (req: Request) => getCookie(req, STATE_COOKIE);
+export const readStateCookie = (req: Request) => getCookie(req, cookieName(STATE_COOKIE, isSecure(req)));

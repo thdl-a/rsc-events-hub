@@ -69,30 +69,6 @@ function slowNotice(el, after = 6000) {
 }
 
 /**
- * Links with data-app (the footer's modmail link) open the Discord desktop app when it is installed, and the web page otherwise.
- * An https://discord.com link would only reach the app if the OS had registered it, which desktop browsers mostly don't.
- * We try the discord:// address, and if this window never lost focus (nothing took over) open the https link instead.
- * Phones already hand discord.com links to the app, so they keep the normal link.
- */
-document.addEventListener("click", (e) => {
-  const a = e.target.closest?.("a[data-app]");
-  if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-  if (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) return;
-  e.preventDefault();
-  let left = false;
-  const gone = () => { left = true; };
-  window.addEventListener("blur", gone, { once: true });
-  document.addEventListener("visibilitychange", gone, { once: true });
-  location.href = a.dataset.app;
-  setTimeout(() => {
-    window.removeEventListener("blur", gone); document.removeEventListener("visibilitychange", gone);
-    if (left) return; // the app (or the browser's "Open Discord?" prompt) took over
-    const w = window.open(a.href, "_blank"); // (not "noopener": that always returns null, so a blocked popup couldn't be told apart)
-    if (w) w.opener = null; else location.href = a.href; // popup blocked: use this tab
-  }, 1500);
-});
-
-/**
  * A "Last updated 8:41:05 PM · Refresh" bar above the page, so people don't have to guess whether
  * what they see is current. Call markUpdated() after every successful load.
  */
@@ -199,7 +175,7 @@ function gatePage(me, compact = false) {
   return heroBox(again ? "Please sign in again" : "Welcome to RSC Events",
     again ? "The site now checks that you're in the RSC Discord. Sign in again to continue." : "Sign in with Discord to sign up for tournaments, report scores and see stats. You need to be in the RSC Discord server.",
     `<a class="btn primary" href="/auth/login">Sign in with Discord</a>${demo}`,
-    `Not in the server yet? Join the RSC Discord: <a href="${join}" target="_blank" rel="noopener">${joinText}</a>`, tiles);
+    `<span class="joinLine">Not in the server yet? Join the RSC Discord: <a href="${join}" target="_blank" rel="noopener">${joinText}</a></span>`, tiles);
 }
 
 /** Show a message in a .banner element. kind: ok | warn | bad | info */

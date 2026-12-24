@@ -7,7 +7,7 @@ const v = Buffer.from(JSON.stringify({ discordId: "998000000000000001", username
 const tok = `${v}.${crypto.createHmac("sha256", secret).update(v).digest("base64url")}`;
 let fails = 0; const ok = (c, m, x = "") => { console.log(`${c ? "PASS" : "FAIL"} ${m}${c ? "" : " " + JSON.stringify(x).slice(0, 400)}`); if (!c) fails++; };
 const br = await puppeteer.launch({ executablePath: process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", headless: true });
-for (const [path, signedIn] of [["/", false], ["/", true], ["/admin", true], ["/stats", true], ["/demo/", false], ["/demo/stats", false]]) {
+for (const [path, signedIn] of [["/", false], ["/", true], ["/admin", true], ["/stats", true], ["/demo/", false], ["/demo/stats", false], ["/privacy", false]]) {
   const ctx = await br.createBrowserContext(); const pg = await ctx.newPage();
   const csp = [], errs = [];
   pg.on("console", (m) => { if (/Content Security Policy|Refused to/i.test(m.text())) csp.push(m.text()); });

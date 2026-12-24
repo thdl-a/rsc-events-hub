@@ -90,7 +90,7 @@ Other guides: `docs/admin-guide.md` (step by step, per tab), `docs/events-commit
 | :- | :- | :- |
 | Sign-in | Discord OAuth2 with a random `state` cookie checked on return; `prompt=none` once approved | `src/index.ts` |
 | Membership | Only members of the RSC Discord get a usable session; Discord being down never counts as "not a member" | `src/guild.ts`, `src/index.ts` |
-| Sessions | HMAC-SHA256 signed cookie, HTTP-only, SameSite=Lax, Secure on HTTPS, 7-day expiry | `src/session.ts` |
+| Sessions | HMAC-SHA256 signed cookie, HTTP-only, SameSite=Lax, Secure with the `__Host-` name prefix on HTTPS, 7-day expiry | `src/session.ts` |
 | Roles | Checked on every admin request against the database, so a demotion or removal takes effect at once even with a valid cookie | `src/admin.ts` |
 | CSRF | Every non-GET request must carry an `Origin` equal to the site's own | `handleApi` |
 | Rate limits | Per IP: 120 requests per minute on `/api/*`, 20 per minute on `/auth/*` (Cloudflare Workers rate limiting) | `wrangler.toml`, `rateLimited()` |
@@ -189,7 +189,7 @@ These are Cloudflare's published limits at the time of writing; confirm them on 
 - **Discord server membership:** the `guilds.members.read` check and the RSC server ID (`settings.discord_guild_home`). Not needed if the main site already guarantees membership.
 - **Announcements:** posts through a Discord webhook (no bot). A bot would allow DMs for lobbies but needs a hosted process.
 - **Single live event** (section 2).
-- **Hard-coded identity of the project:** the footer modmail link, the join-server link and the RSC logo (`public/`).
+- **Hard-coded identity of the project:** the contact name in the footer and privacy page, the join-server link and the RSC logo (`public/`).
 - **Static pages and CSP:** all pages are static files with one inline-script hash in the CSP (`public/_headers`). Changing inline scripts requires recomputing the hash.
 
 ### 6.3 Cut-over steps (for option A)
