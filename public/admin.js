@@ -419,7 +419,7 @@ function maintenanceBox(settings) {
 function seasonTab(settings) {
   return `${maintenanceBox(settings)}<div class="box"><h3>Contracts sheet</h3>
     <p class="note" style="margin-top:0">Paste the sheet ID or URL. It must be shared "anyone with the link can view" and have MMS and Contracts tabs. Change it each season.</p>
-    <div class="row"><input id="sheetId" value="${esc(settings.sheetId)}" placeholder="Sheet ID or URL" aria-label="Sheet ID or URL"><button class="primary" id="saveSheet">Save</button><button id="refresh">↻ Refresh</button></div>
+    <div class="row"><input id="sheetId" value="${esc(settings.sheetId)}" placeholder="Sheet ID or URL" aria-label="Sheet ID or URL"><button class="primary" id="saveSheet">Save</button><button id="refresh">${icon("refresh")}Refresh</button></div>
     <div class="banner" id="sheetMsg"></div><div id="status">${sheetStatus(settings.status)}</div></div>
   <div class="box"><h3>Tier order</h3>
     <p class="note" style="margin-top:0">One tier per line, highest first. Names must match the Tier column in the sheet.</p>

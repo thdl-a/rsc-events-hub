@@ -6,6 +6,6 @@
 
 ## Third-party material
 
-- **Exo 2** (`public/fonts/exo2-black-italic.woff2`): Copyright 2013 The Exo 2 Project Authors. Licensed under the SIL Open Font License 1.1; the full text is in `public/fonts/exo2-OFL.txt`.
+- **Inter** (`public/fonts/inter-latin.woff2`, `public/fonts/inter-latin-ext.woff2`): Copyright 2016 The Inter Project Authors. Licensed under the SIL Open Font License 1.1; the full text is in `public/fonts/inter-OFL.txt`.
 - **npm dependencies** (Wrangler, TypeScript, Puppeteer and others) are installed with `npm install` and keep their own licenses. They are not included in this repository.
 - Player and match data shown in the demo is made up.

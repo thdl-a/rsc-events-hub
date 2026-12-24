@@ -37,15 +37,12 @@ async function api(path, method = "GET") {
 
 // Overrides renderHeader() from common.js: demo links, an exit link and the DEMO banner.
 function renderHeader(me, page) {
-  $("meta").innerHTML = [
-    page === "stats" ? `<a class="hbtn" href="/demo/">Tournament</a>` : `<a class="hbtn" href="/demo/stats">Stats</a>`,
-    `<span class="acct"><span class="online" title="Sample number"><i></i>12 online</span>`,
-    me?.loggedIn ? `<span class="who"><span class="who-label">Viewing as </span><b>${esc(me.playerName ?? "Demo player")}</b></span>` : "",
-    `<button id="themeBtn" title="Theme">Theme: Auto</button>`,
-    `<a class="hbtn hide-sm" href="/">Exit demo</a></span>`, // phones use the banner's Exit demo link
-  ].join("");
-  $("themeBtn").onclick = cycleTheme;
-  applyTheme();
+  setMeta([
+    page === "stats" ? `<a class="hbtn" href="/demo/">${icon("trophy")}Tournament</a>` : `<a class="hbtn" href="/demo/stats">${icon("stats")}Stats</a>`,
+    `<span class="online" title="Sample number"><i></i>12 online</span>`,
+    `<a class="hbtn hide-sm" href="/">${icon("exit")}Exit demo</a>`, // phones use the banner's Exit demo link
+    me?.loggedIn ? accountMenu(esc(me.playerName ?? "Demo player"), `Viewing as <b>${esc(me.playerName ?? "Demo player")}</b>`) : accountMenu("Theme", ""),
+  ].join(""));
   if (!$("demoBanner")) {
     const b = document.createElement("div");
     b.id = "demoBanner";

@@ -4,6 +4,12 @@
 
 First release candidate.
 
+### Look
+- Restyled to match RSC Lineups, RSC Trade Hub and rscna.com: charcoal background, amber accent, the Inter font (served from this site), rounder cards, underlined tabs and outlined table frames. The slanted Exo 2 title font is gone.
+- New visitors start in the dark theme. Anyone who already picked a theme keeps it.
+- Theme and Sign out moved into an account menu at the top right.
+- Bracket tiles show the series length and status in a strip at the top, with small-capital round names.
+
 ### Event approval
 - An event created by an Events Committee Member needs an Events Committee Head's or an Admin's approval before its bracket can start. The member can still set it up, run signups and review teams; the Run tab tells them it is waiting. Heads and Admins get an **Approve event** button, and their own Start also approves it. The audit log records who approved it. A member changing the name or settings after approval needs it approved again. Events created by Heads and Admins, and test events, need none. Checked on the server, not only in the page. Migration `0025_event_approval.sql` (additive; apply before deploying).
 

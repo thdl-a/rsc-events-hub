@@ -21,7 +21,7 @@ const parts = (tab) => sql(`SELECT k FROM sheet_cache WHERE k LIKE '${tab}:%#%' 
 // ===== Server-Timing =====
 let r = await call(A, "GET", "/api/admin/settings");
 ok(/total;dur=\d+/.test(r.timing) && /db;dur=\d+;desc="\d+ D1 queries"/.test(r.timing) && /other;dur=\d+/.test(r.timing), "every API answer has a Server-Timing header", r.timing);
-ok(!(await fetch(B + "/favicon.svg")).headers.get("server-timing"), "static files don't");
+ok(!(await fetch(B + "/logo.png")).headers.get("server-timing"), "static files don't");
 
 // ===== the copy: made on the first read of a sheet =====
 sql("DELETE FROM sheet_cache");

@@ -1,75 +1,99 @@
-/* RSC Events — same design tokens as RSC Lineups & Tryouts / Draft Board Analyzer. */
+/* RSC Events: same family as RSC Lineups, RSC Trade Hub and rscna.com: charcoal ground, amber accent, Inter.
+   Dark is the default; Light is the same system on light grounds. */
+/* Inter, served from this site (the security policy only allows same-site fonts). One variable file per subset covers every weight. */
+@font-face{font-family:"Inter";font-style:normal;font-weight:100 900;font-display:swap;src:url("/fonts/inter-latin-ext.woff2") format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:"Inter";font-style:normal;font-weight:100 900;font-display:swap;src:url("/fonts/inter-latin.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
 :root{
   color-scheme:light;
-  --bg:#f4f4f1; --panel:#ffffff; --ink:#1c1c1a; --muted:#64635d; --line:#e1e0da;
-  --head:#17171a; --headInk:#ffd34d; --accent:#ffd34d; --onAccent:#1c1c1a;
-  --input:#fffdf6; --inputLine:#d9d3bb; --thead:#efeee7; --theadInk:#45443e; --hover:#f5f3ea;
-  --ok:#1b7a37; --okBg:#e3f3e8; --bad:#b3261e; --badBg:#fbe7e5; --warn:#975100; --warnBg:#fdf0d9;
-  --blue:#1d5fd0; --blueBg:#e6eefc;
-  --done:#eceae4; --doneInk:#75736c; --shadow:0 6px 20px rgba(0,0,0,.18);
-  --focus:#7a5a00; --gold:#8f6d00; --silver:#646c75; --bronze:#9a5a22;
-}
-@media (prefers-color-scheme: dark){
-  :root:not([data-theme="light"]){
-    color-scheme:dark;
-    --bg:#111113; --panel:#1b1b1e; --ink:#ececea; --muted:#a09f99; --line:#2e2e33;
-    --head:#0a0a0b; --input:#26262a; --inputLine:#3b3b41; --thead:#27272b; --theadInk:#d8d7d1; --hover:#2a2a2f;
-    --ok:#7fd69b; --okBg:#183a28; --bad:#ff9d96; --badBg:#4a2523; --warn:#f5cd5b; --warnBg:#3d3418;
-    --blue:#8fb8ff; --blueBg:#1a2842; --done:#26262a; --doneInk:#8f8e88; --shadow:0 6px 22px rgba(0,0,0,.6);
-    --focus:#ffd34d; --gold:#d4a017; --silver:#9aa3ad; --bronze:#c4834a;
-  }
+  --bg:#f1f2f4; --panel:#ffffff; --panel2:#f6f7f9; --ink:#1a1d23; --muted:#5a606b; --line:#dde0e5;
+  --head:rgba(26,29,35,.94); --headInk:#e8eaed; --headMuted:#aab0ba; --headLine:#363c47;
+  --accent:#e8a623; --onAccent:#1a1d23; --gradient:linear-gradient(135deg,#f5c34a 0%,#e8a623 55%,#c48b1a 100%);
+  --accentLine:#b87508; /* amber as a line or border: amber itself is only 2.1:1 on white */
+  --input:#ffffff; --inputLine:#8a919c; --thead:#f3f4f6; --theadInk:#454b55; --hover:#f1f3f6;
+  --ok:#16703a; --okBg:#e1f3e8; --bad:#b3261e; --badBg:#fbe7e5; --warn:#8a4b00; --warnBg:#fbeed2;
+  --blue:#1d5fd0; --blueBg:#e6eefc; --online:#3ba55d;
+  --doneInk:#626976; --shadow:0 6px 20px rgba(26,29,35,.16);
+  --focus:#9a5b00; --gold:#8f6d00; --silver:#646c75; --bronze:#9a5a22;
+  --r:14px; --rCtl:10px; --rTile:8px;
 }
 :root[data-theme="dark"]{
   color-scheme:dark;
-  --bg:#111113; --panel:#1b1b1e; --ink:#ececea; --muted:#a09f99; --line:#2e2e33;
-  --head:#0a0a0b; --input:#26262a; --inputLine:#3b3b41; --thead:#27272b; --theadInk:#d8d7d1; --hover:#2a2a2f;
-  --ok:#7fd69b; --okBg:#183a28; --bad:#ff9d96; --badBg:#4a2523; --warn:#f5cd5b; --warnBg:#3d3418;
-  --blue:#8fb8ff; --blueBg:#1a2842; --done:#26262a; --doneInk:#8f8e88; --shadow:0 6px 22px rgba(0,0,0,.6);
-    --focus:#ffd34d; --gold:#d4a017; --silver:#9aa3ad; --bronze:#c4834a;
+  --bg:#1a1d23; --panel:#22262e; --panel2:#2a2f38; --ink:#e8eaed; --muted:#9aa0a9; --line:#363c47;
+  --head:rgba(26,29,35,.88); --accentLine:#e8a623;
+  --input:#1a1d23; --inputLine:#6b7383; --thead:#1e2229; --theadInk:#c3c8d0; --hover:#2a2f38;
+  --ok:#6fd49a; --okBg:#173528; --bad:#ff948c; --badBg:#40232a; --warn:#e9dc7a; --warnBg:#34311a;
+  --blue:#8fb8ff; --blueBg:#1c2a45;
+  --doneInk:#9aa0a9; --shadow:0 8px 24px rgba(0,0,0,.5);
+  --focus:#e8a623; --gold:#d4a017; --silver:#9aa3ad; --bronze:#c4834a;
 }
 
 *{box-sizing:border-box}
-/* Type: one UI family (the visitor's own system face: SF on Apple, Roboto on Android, Segoe on Windows; none is downloaded)
-   and one display face, Exo 2 Black Italic, for display roles only (.dtitle, hero, round names, seeds, ranks).
-   Role sizes: meta 12 · small 13 · body 14 (15 on phones) · lead 16–17 · titles 20–28 · hero 30–40. */
-body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+/* Type: Inter throughout. Role sizes: meta 12 · small 13 · body 14 (15 on phones) · section titles 15 · lead 16–17 · page titles 26 · hero 28–36. */
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 Inter,system-ui,-apple-system,"Segoe UI",Arial,sans-serif;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+h1,h2,h3,h4{font-weight:700;letter-spacing:-.01em}
 h1,h2,h3,h4,.dtitle,.gate.hero h2{text-wrap:balance}
 p,li,.note,.banner,.lead,.hTile span{text-wrap:pretty}
 a{color:var(--blue)}
 
 /* ---------- header / nav / footer ---------- */
-header{background:var(--head);color:#fff;padding:10px 20px;display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;position:sticky;top:0;z-index:20}
-header h1{font-size:21px;margin:0;color:var(--headInk);letter-spacing:.3px}
-header h1 a{color:inherit;text-decoration:none}
-header h1 .sub{color:#fff;opacity:.75;font-weight:500;font-size:16px}
-.meta{display:contents;font-size:14px;color:#bbb}
-.meta .acct{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-left:auto}
-.meta .who{color:#eee;font-weight:600}
-header button,header .hbtn{font:inherit;font-size:14px;background:rgba(255,255,255,.08);color:#f2f2f2;border:1px solid rgba(255,255,255,.22);border-radius:8px;padding:6px 13px;text-decoration:none;cursor:pointer}
-header button:hover,header .hbtn:hover{background:rgba(255,255,255,.16)}
-header .hbtn.primary{background:var(--accent);border-color:var(--accent);color:var(--onAccent);font-weight:600}
-nav{display:flex;gap:4px;padding:8px 16px 0;flex-wrap:wrap;background:var(--bg)}
-nav button{border-radius:8px 8px 0 0;border-bottom:0;padding:7px 14px;background:transparent;color:var(--muted)}
-nav button.on{background:var(--panel);color:var(--ink);font-weight:600;border-color:var(--line)}
+header{background:var(--head);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border-bottom:1px solid var(--headLine);color:var(--headInk);padding:10px 16px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;position:sticky;top:0;z-index:20}
+header h1{font-size:19px;margin:0;color:var(--headInk);display:flex;align-items:center;gap:10px;min-width:0}
+header h1 a{color:inherit;text-decoration:none;display:inline-flex;align-items:center;gap:10px;white-space:nowrap}
+header h1 .logo{height:48px;width:48px;object-fit:contain;flex:none;margin:-6px 0}
+header h1 .season{flex:none;font-size:12px;font-weight:600;letter-spacing:0;color:var(--headInk);border:1px solid var(--headLine);background:rgba(255,255,255,.06);border-radius:999px;padding:3px 12px}
+header h1 .sub{color:var(--headMuted);font-weight:500;font-size:14px;letter-spacing:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.meta{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-left:auto;font-size:12px;color:var(--headMuted)}
+.meta .online{display:inline-flex;align-items:center;gap:6px;cursor:default;white-space:nowrap;font-size:13px;color:var(--headInk)}
+.meta .online i{width:8px;height:8px;border-radius:50%;background:var(--online);display:inline-block}
+header button,header .hbtn{display:inline-flex;align-items:center;gap:6px;font:inherit;font-size:14px;background:rgba(255,255,255,.06);color:var(--headInk);border:1px solid var(--headLine);border-radius:var(--rCtl);padding:6px 12px;text-decoration:none;cursor:pointer}
+header button:hover,header .hbtn:hover{background:rgba(255,255,255,.12);border-color:var(--headLine)}
+header .hbtn.primary{background:var(--gradient) border-box;border-color:transparent;color:var(--onAccent);font-weight:700}
+header .hbtn.primary:hover{filter:brightness(1.07)}
+.ic{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.ic{color:var(--accentLine)}
+header .ic{color:var(--accent)}
+header .ic.caret{width:12px;height:12px;color:inherit;opacity:.8}
+/* Account menu (name, Theme, Sign out): same as Lineups and Trade Hub. */
+.pop{position:relative;display:inline-flex}
+#acctBtn{max-width:220px}
+#who{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.menu{position:absolute;right:0;top:calc(100% + 6px);z-index:40;min-width:230px;max-width:calc(100vw - 20px);background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:var(--rCtl);box-shadow:var(--shadow);padding:6px;font-size:13px;text-align:left}
+.menu[hidden]{display:none}
+.mhead{padding:6px 8px 8px;color:var(--muted);border-bottom:1px solid var(--line);margin-bottom:6px;overflow-wrap:anywhere}
+.mhead b{color:var(--ink)}
+.mrow{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:4px 8px}
+header .menu button{background:transparent;color:var(--ink);border-color:transparent;font-size:13px}
+header .menu button:hover{background:var(--hover);border-color:transparent}
+header .menu :focus-visible{outline-color:var(--focus)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;padding:2px;gap:2px}
+header .seg button{padding:3px 9px;border-radius:5px;font-size:12px}
+header .seg button[aria-pressed="true"]{background:var(--accent);color:var(--onAccent);font-weight:600}
+header .menu #logoutBtn{width:100%;margin-top:6px;padding:7px 8px;border-radius:0 0 5px 5px;border-top:1px solid var(--line)}
+/* Tabs: text on a full-width rule, the current one underlined in amber. */
+nav{display:flex;gap:4px;flex-wrap:wrap;width:calc(100% - 32px);max-width:1248px;margin:12px auto 16px;box-shadow:inset 0 -1px 0 var(--line)}
+nav:empty{display:none}
+nav button{border:0;border-bottom:2px solid transparent;border-radius:0;padding:8px 14px;background:transparent;color:var(--muted);font-weight:500}
+nav button:hover{color:var(--ink);border-bottom-color:var(--muted)}
+nav button.on{color:var(--ink);font-weight:700;border-bottom-color:var(--accentLine)}
 main{padding:16px 16px 40px;max-width:1280px;margin:0 auto}
 nav + main{padding-top:0}
-footer{text-align:center;color:var(--muted);font-size:13px;padding:2px 16px 28px}
+footer{text-align:center;color:var(--muted);font-size:12.5px;padding:2px 16px 28px}
 footer b{color:var(--ink)}
-@media (max-width:520px){main{padding:10px 8px 30px}nav{padding:8px 8px 0}header{padding:8px 12px}.panel{padding:10px}}
+@media (max-width:520px){main{padding:10px 8px 30px}nav{width:calc(100% - 16px);margin:8px auto 12px}header{padding:8px 10px}.panel,.box{padding:12px}}
 
 /* ---------- layout ---------- */
-.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
-nav + main .panel{border-radius:0 8px 8px 8px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:16px}
 .layout{display:grid;grid-template-columns:minmax(280px,360px) minmax(0,1fr);gap:18px;align-items:start}
 .layout>div{min-width:0}
 @media (max-width:900px){.layout{grid-template-columns:1fr}}
-.box{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:12px;background:var(--panel)}
+.box{border:1px solid var(--line);border-radius:var(--r);padding:14px;margin-bottom:12px;background:var(--panel)}
 .box:last-child{margin-bottom:0}
-.box h2{margin:0 0 8px;font-size:18px}
-.box h3,h3{margin:0 0 8px;font-size:16px}
+.box h2{margin:0 0 10px;font-size:17px}
+.box h3,h3{margin:0 0 10px;font-size:15px}
 .box h3 .count,h2 .count{color:var(--muted);font-weight:500}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .row.end{justify-content:flex-end}
+.box+button,.box+.row{margin-top:14px}
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px 14px}
 .field{display:flex;flex-direction:column;gap:3px;min-width:0}
 .field>span{font-size:12px;color:var(--muted)}
@@ -87,13 +111,15 @@ nav + main .panel{border-radius:0 8px 8px 8px}
 .big{font-size:16px}
 
 /* ---------- controls ---------- */
-button,.btn{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:6px;padding:5px 10px;text-decoration:none;display:inline-block}
-button.primary,.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--onAccent);font-weight:600}
+button,.btn{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--panel2);color:var(--ink);border-radius:var(--rCtl);padding:6px 12px;text-decoration:none;display:inline-block}
+button.primary,.btn.primary{background:var(--gradient) border-box;border-color:transparent;color:var(--onAccent);font-weight:700;box-shadow:0 2px 8px rgba(0,0,0,.2)}
 button.danger{color:var(--bad);border-color:var(--bad)}
 button:hover,.btn:hover{border-color:var(--muted)}
+button.primary:hover,.btn.primary:hover{border-color:transparent;filter:brightness(1.07)}
 button:disabled{opacity:.5;cursor:default}
 /* A disabled primary reads as "not yet", not as a dimmed gold blob. */
-button.primary:disabled{opacity:1;background:var(--thead);border-color:var(--line);color:var(--muted)}
+button.primary:disabled{opacity:1;background:var(--panel2);border-color:var(--line);color:var(--muted);box-shadow:none;filter:none}
+input[type=checkbox],input[type=radio]{accent-color:var(--accentLine)}
 button.link{border:0;background:none;padding:0 2px;color:var(--muted);text-decoration:underline;font-size:13px}
 button.link:hover{color:var(--ink)}
 button.link.danger{color:var(--bad)}
@@ -104,13 +130,13 @@ header :focus-visible{outline-color:var(--accent)}
 .skip:focus{top:8px}
 .sr{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 ::selection{background:var(--accent);color:var(--onAccent)}
-select,input:not([type=checkbox]),textarea{font:inherit;background:var(--input);color:var(--ink);border:1px solid var(--inputLine);border-radius:6px;padding:5px 8px;min-width:0;width:100%}
+select,input:not([type=checkbox]),textarea{font:inherit;background:var(--input);color:var(--ink);border:1px solid var(--inputLine);border-radius:var(--rCtl);padding:6px 10px;min-width:0;width:100%}
 textarea{font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;min-height:90px}
 input[type=number]{font-variant-numeric:tabular-nums}
 .row>input,.row>select{width:auto;flex:1 1 140px}
 
 /* ---------- banners / badges / toast ---------- */
-.banner{border-radius:6px;padding:8px 12px;margin:8px 0;font-size:13px}
+.banner{border-radius:var(--rCtl);padding:8px 12px;margin:8px 0;font-size:13px}
 .banner:empty{display:none}
 .banner.bad{background:var(--badBg);color:var(--bad)}
 .banner.warn{background:var(--warnBg);color:var(--warn)}
@@ -119,22 +145,22 @@ input[type=number]{font-variant-numeric:tabular-nums}
 .pill{display:inline-block;border-radius:999px;padding:2px 10px;font-weight:600;font-size:12px;background:var(--thead);color:var(--theadInk)}
 .pill.ok{background:var(--okBg);color:var(--ok)}.pill.warn{background:var(--warnBg);color:var(--warn)}.pill.bad{background:var(--badBg);color:var(--bad)}.pill.live{background:var(--accent);color:var(--onAccent)}
 .ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--warn)}
-.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--head);color:#fff;border:1px solid rgba(255,255,255,.2);padding:8px 14px;border-radius:6px;font-size:13px;z-index:50}
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#22262e;color:var(--headInk);border:1px solid var(--headLine);padding:8px 14px;border-radius:var(--rCtl);font-size:13px;z-index:50;box-shadow:0 8px 24px rgba(0,0,0,.4)}
 .chip{display:inline-flex;gap:4px;align-items:center;background:var(--thead);color:var(--theadInk);border-radius:999px;padding:2px 4px 2px 10px;margin:2px 4px 2px 0;font-size:13px;font-weight:600}
 .chip button{border:0;background:none;padding:0 6px;color:inherit}
 
 /* ---------- lifecycle stepper ---------- */
 .steps{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 10px;padding:0;list-style:none}
 .steps li{font-size:12px;padding:3px 9px;border-radius:999px;background:var(--thead);color:var(--muted)}
-.steps li.past{color:var(--ink)}
+.steps li.past{color:var(--ink);background:var(--panel2)}
 .steps li.on{background:var(--accent);color:var(--onAccent);font-weight:700}
 
 /* ---------- tables ---------- */
-.scroll{overflow:auto;max-width:100%;border:1px solid var(--line);border-radius:6px}
+.scroll{overflow:auto;max-width:100%;border:1px solid var(--line);border-radius:12px}
 table{border-collapse:collapse;width:100%}
-th,td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th,td{padding:6px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
 tr:last-child td{border-bottom:0}
-th{background:var(--thead);color:var(--theadInk);font-weight:600;font-size:13px;border-bottom:2px solid var(--accent);white-space:nowrap}
+th{background:var(--thead);color:var(--theadInk);font-weight:600;font-size:13px;white-space:nowrap}
 td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 tbody tr:hover td{background:var(--hover)}
 td .nm{font-weight:600}
@@ -148,11 +174,11 @@ tr.me td,.gtable tr.me td{background:color-mix(in srgb,var(--accent) 16%,var(--p
 td a:not(.btn){color:inherit;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px;text-decoration-thickness:1px}
 td a:not(.btn):hover{text-decoration-color:var(--accent);text-decoration-thickness:2px}
 .names{display:flex;flex-wrap:wrap;gap:4px}
-.names span{background:var(--thead);border-radius:4px;padding:1px 7px;font-size:13px}
+.names span{background:var(--panel2);border-radius:6px;padding:1px 7px;font-size:13px}
 .names span.in{background:var(--okBg);color:var(--ok)}
 
 /* ---------- picker ---------- */
-.results{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:6px;margin-top:4px;overflow:hidden}
+.results{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:var(--rCtl);margin-top:4px;overflow:hidden}
 .results:empty{display:none}
 .results button{border:0;border-radius:0;text-align:left;padding:6px 10px;background:var(--panel)}
 .results button+button{border-top:1px solid var(--line)}
@@ -169,16 +195,18 @@ td a:not(.btn):hover{text-decoration-color:var(--accent);text-decoration-thickne
 .scorebox .sbn{min-width:0;overflow-wrap:anywhere;font-weight:600;align-self:center}
 .scorebox+.note{margin:6px 0 8px}
 .note.bad{color:var(--bad)}
-.series-card{border:2px solid var(--accent);border-radius:8px;padding:10px 12px;margin-bottom:12px;background:var(--panel)}
+.series-card{border:1px solid var(--accentLine);border-radius:var(--r);padding:14px;margin-bottom:12px;background:var(--panel)}
 .series-card h3{margin:0 0 6px}
 
 /* ---------- bracket ---------- */
-/* The hero's voice: Exo 2 Black Italic for display moments (event and page titles, round names, seeds and ranks). */
-.dtitle{font-family:"Exo 2",system-ui,sans-serif;font-style:italic;font-weight:900;font-size:28px;line-height:1.1;letter-spacing:.005em;margin:0}
-@media (max-width:520px){.dtitle{font-size:24px}}
+/* Tiles and round names follow the rscna.com playoffs page: small capitals over a thin rule, the match note as a strip on top of the tile. */
+.dtitle,.box h2.dtitle{font-size:26px;line-height:1.15;letter-spacing:-.02em;margin:0}
+.box h2.dtitle:not(:last-child){margin-bottom:12px}
+.row>h2.dtitle:not(:last-child){margin-bottom:0}
+@media (max-width:520px){.dtitle,.box h2.dtitle{font-size:23px}}
 .bracket{--bgap:34px;--wire:color-mix(in srgb,var(--muted) 55%,transparent);display:flex;gap:var(--bgap);overflow-x:auto;padding:4px 2px 10px}
 .bround{display:flex;flex-direction:column;min-width:200px;flex:0 0 auto}
-.bround h4{margin:0 0 6px;font:italic 900 15px/1.2 "Exo 2",system-ui,sans-serif;letter-spacing:.01em;color:var(--ink);padding-bottom:5px;border-bottom:2px solid var(--accent)}
+.bround h4{margin:0 0 6px;font-size:12px;line-height:1.3;letter-spacing:.05em;text-transform:uppercase;color:var(--theadInk);padding-bottom:7px;border-bottom:1px solid var(--line)}
 .bcol{display:flex;flex-direction:column;flex:1}
 /* Equal-height slots: a slot's centre sits level with the two slots that feed it (see treeOf in bracket.js). */
 .bslot{flex:1;display:flex;flex-direction:column;justify-content:center;position:relative;padding:5px 0}
@@ -188,25 +216,26 @@ td a:not(.btn):hover{text-decoration-color:var(--accent);text-decoration-thickne
 .wired .bslot.o-join.hi::after{top:50%;bottom:0;border-top-width:2px}
 .wired .bslot.o-join.lo::after{top:0;bottom:calc(50% - 2px);border-bottom-width:2px}
 .wired .bslot.i-join::before{right:100%;top:50%;width:calc(var(--bgap) / 2);border-top-width:2px}
-.wired .bslot.p-out::after,.wired .bslot.p-in::before{border-color:var(--accent)}
+.wired .bslot.p-out::after,.wired .bslot.p-in::before{border-color:var(--accentLine)}
 .wired .bslot:not([class*="o-"])::after,.wired .bslot:not(.i-join)::before{content:none}
-.bs{background:var(--panel);border:1px solid var(--line);border-radius:6px;overflow:hidden;font-size:13px}
+.bs{display:flex;flex-direction:column;background:var(--panel2);border:1px solid var(--line);border-radius:var(--rTile);overflow:hidden;font-size:13px}
 .bs[data-series]{cursor:pointer}
 .bs[data-series]:hover{border-color:var(--muted)}
-.bs.sel{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
-.bs.mine{border-color:var(--accent)}
+.bs.sel{border-color:var(--accentLine);box-shadow:0 0 0 2px var(--accentLine)}
+.bs.mine{border-color:var(--accentLine)}
 .bs.disputed{border-color:var(--bad);background:var(--badBg)}
 .bs.byeS{opacity:.6}
 .bt{display:flex;gap:6px;padding:5px 8px;align-items:center}
 .bt + .bt{border-top:1px solid var(--line)}
-.bt .seed{color:var(--muted);width:1.3rem;font:italic 900 12px/1 "Exo 2",system-ui,sans-serif;text-align:right}
+.bt .seed{color:var(--muted);width:1.1rem;font-size:11.5px;font-weight:700;font-variant-numeric:tabular-nums;text-align:right}
 .bt .tn{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bt .sc{font-variant-numeric:tabular-nums;min-width:1.3rem;text-align:center;font-weight:700}
 .bt.won{font-weight:700}
 .bt.me{background:color-mix(in srgb,var(--accent) 16%,transparent)}
 .bt.won .sc{color:var(--ok)}
 .bt.lost{color:var(--doneInk)}
-.bn{font-size:12px;color:var(--muted);padding:3px 8px;background:var(--thead)}
+.bn{order:-1;font-size:11.5px;color:var(--muted);padding:3px 9px;background:color-mix(in srgb,var(--ink) 5%,transparent);border-bottom:1px solid var(--line)}
+:root[data-theme="dark"] .bn{background:rgba(0,0,0,.2)}
 .bn .warn{color:var(--bad);font-weight:600}
 .bn .pend{color:var(--warn);font-weight:600}
 .grid2.wide{grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
@@ -225,7 +254,7 @@ td a:not(.btn):hover{text-decoration-color:var(--accent);text-decoration-thickne
 /* bracket tabs */
 .btabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
 .btabs button{border-radius:999px;padding:5px 12px}
-.btabs button.on{background:var(--ink);color:var(--panel);border-color:var(--ink);font-weight:700}
+.btabs button.on{background:color-mix(in srgb,var(--accent) 16%,var(--panel));color:var(--ink);border-color:var(--accentLine);font-weight:700}
 .offer{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:6px}
 .offer label{display:flex;align-items:center;gap:6px;font-size:14px}
 .offer input{width:auto}
@@ -237,10 +266,10 @@ td.acts{white-space:nowrap;text-align:right}
 .filters select,.filters input{flex:0 1 auto;min-width:0}
 .filters input[type=search]{flex:1 1 180px}
 button.chipb{padding:3px 10px;border-radius:999px;font-size:13px}
-button.chipb.on{background:var(--ink);color:var(--panel);border-color:transparent;font-weight:600}
-/* Ranks in the display face; the podium (1st–3rd) a size up, in medal colours. */
-td.rk{font:italic 900 15px/1 "Exo 2",system-ui,sans-serif;color:var(--muted);vertical-align:middle}
-td.rk.r1,td.rk.r2,td.rk.r3{font-size:20px}
+button.chipb.on{background:color-mix(in srgb,var(--accent) 16%,var(--panel));color:var(--ink);border-color:var(--accentLine);font-weight:600}
+/* Ranks stay quiet; the podium (1st–3rd) is bold, in medal colours. */
+td.rk{font-weight:500;color:var(--muted)}
+td.rk.r1,td.rk.r2,td.rk.r3{font-weight:800}
 td.rk.r1{color:var(--gold)}td.rk.r2{color:var(--silver)}td.rk.r3{color:var(--bronze)}
 table.lb tr:has(td.rk.r1,td.rk.r2,td.rk.r3) td.pl a{font-weight:700}
 /* Sortable leaderboard headers */
@@ -250,7 +279,7 @@ th[aria-sort] button.sort::after{content:"";border:4px solid transparent;border-
 th[aria-sort="ascending"] button.sort::after{border-top-color:transparent;border-bottom-color:currentColor;margin:0 0 4px}
 .jump{margin:0 0 10px}
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-top:10px}
-.tile{border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.tile{background:var(--panel2);border-radius:var(--rCtl);padding:10px 12px}
 .tile .v{font-size:18px;font-weight:700;font-variant-numeric:tabular-nums}
 .tile .v .muted{font-size:12px;font-weight:500}
 .tile .k{font-size:12px;color:var(--muted)}
@@ -268,29 +297,21 @@ a.link{color:var(--muted);text-decoration:underline;font-size:13px;padding:0 2px
 .layout.solo{grid-template-columns:1fr}
 .gate{max-width:640px;margin:24px auto}
 .gate .row{margin-top:10px}
-.demo-banner{position:sticky;top:0;z-index:5;margin:0 0 12px}
-.meta .who-label{font-weight:400;opacity:.7}
-@media (max-width:600px){.meta .who-label{display:none}}
-.meta .online{display:inline-flex;align-items:center;gap:5px;cursor:default}
-.meta .online i{width:9px;height:9px;border-radius:50%;background:#3ecf6e;display:inline-block}
-header h1 .sub:not(:empty)::before{content:"•";margin:0 8px 0 8px;opacity:1;font-weight:700;color:var(--headInk)}
+.demo-banner{margin:0 0 12px}
 /* ---------- sign-in / join / maintenance hero ---------- */
-/* Exo 2 Black Italic (SIL Open Font License), self-hosted, Latin subset. */
-@font-face{font-family:"Exo 2";font-style:italic;font-weight:900;font-display:swap;src:url(/fonts/exo2-black-italic.woff2) format("woff2")}
-.gate.hero{max-width:900px;margin:22px auto;padding:0;overflow:hidden;border-radius:16px;box-shadow:var(--shadow)}
-.hero .heroTop{position:relative;overflow:hidden;color:#fff;padding:46px 44px 40px;background:linear-gradient(135deg,#141416 0%,#25252b 100%)}
-.hero .heroTop::before{content:"";position:absolute;right:-90px;top:-130px;width:460px;height:460px;border-radius:50%;background:radial-gradient(circle,rgba(255,211,77,.30),rgba(255,211,77,0) 66%);pointer-events:none}
+.gate.hero{max-width:900px;margin:22px auto;padding:0;overflow:hidden;border-radius:var(--r);box-shadow:var(--shadow)}
+.hero .heroTop{position:relative;overflow:hidden;color:#fff;padding:46px 44px 40px;background:linear-gradient(135deg,#1e2229 0%,#2a2f38 100%)}
+.hero .heroTop::before{content:"";position:absolute;right:-90px;top:-130px;width:460px;height:460px;border-radius:50%;background:radial-gradient(circle,rgba(232,166,35,.20),rgba(232,166,35,0) 66%);pointer-events:none}
 .hero .heroArt{position:absolute;right:30px;top:26px;width:260px;color:var(--accent);opacity:.2;pointer-events:none;-webkit-mask-image:linear-gradient(90deg,transparent,#000 22%);mask-image:linear-gradient(90deg,transparent,#000 22%)}
 .hero .heroTop>*:not(.heroArt){position:relative}
-.gate.hero h2{margin:0 0 12px;font-family:"Exo 2",system-ui,sans-serif;font-style:italic;font-weight:900;font-size:40px;line-height:1.08;letter-spacing:.2px;color:var(--headInk)}
-.hero .lead{margin:0 0 24px;max-width:470px;font-size:17px;line-height:1.5;color:#e9e9e6}
+.gate.hero h2{margin:0 0 12px;font-weight:800;font-size:36px;line-height:1.1;letter-spacing:-.02em;color:var(--headInk)}
+.hero .lead{margin:0 0 24px;max-width:470px;font-size:17px;line-height:1.5;color:#c3c8d0}
 .hero .row{margin:0;gap:10px}
-.hero .btn{padding:11px 20px;font-size:15px;border-radius:9px;background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.28);color:#fff}
+.hero .btn{padding:11px 20px;font-size:15px;background:rgba(255,255,255,.06);border-color:#4a5260;color:var(--headInk)}
 .hero .btn:hover{background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.5)}
-.hero .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--onAccent);font-weight:700}
-.hero .btn.primary:hover{filter:brightness(1.06)}
+.hero .btn.primary{background:var(--gradient) border-box;border-color:transparent;color:var(--onAccent)}
 .hero .fine{margin:20px 0 0;font-size:13px;color:rgba(255,255,255,.66)}
-.hero .fine a{color:var(--headInk);white-space:nowrap}
+.hero .fine a{color:var(--accent);white-space:nowrap}
 .heroTiles{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--line);border-top:1px solid var(--line)}
 .heroTiles .hTile{background:var(--panel);padding:18px 22px}
 .heroTiles .hTile b{display:block;margin-bottom:4px;font-size:15px}
@@ -300,44 +321,41 @@ header h1 .sub:not(:empty)::before{content:"•";margin:0 8px 0 8px;opacity:1;fo
   .hero .heroArt{top:auto;right:-70px;bottom:18px;width:240px;opacity:.12}
 }
 @media (max-width:700px){
-  .gate.hero{margin:10px auto;border-radius:12px}
+  .gate.hero{margin:10px auto}
   .hero .heroTop{padding:28px 20px 26px}
-  .gate.hero h2{font-size:30px}
+  .gate.hero h2{font-size:28px}
   .hero .lead{font-size:15px;margin-bottom:20px}
   .hero .heroArt{width:200px;bottom:12px}
   .hero .btn{flex:1 1 100%;text-align:center}
   .heroTiles{grid-template-columns:1fr}
 }
-/* ---------- header logo + season tag ---------- */
-header h1{display:flex;align-items:center;gap:10px}
-header h1 a{display:inline-flex;align-items:center;gap:8px}
-header h1 .logo{height:52px;width:52px;object-fit:contain;flex:none;margin:-8px 0}
-header h1 .season{font-size:14px;font-weight:700;letter-spacing:.3px;color:var(--onAccent);background:var(--accent);border-radius:999px;padding:3px 11px}
-header{padding-top:10px;padding-bottom:10px}
-@media (max-width:520px){header h1{font-size:18px}header h1 .logo{height:44px;width:44px;margin:-6px 0}header h1 .season{font-size:13px;padding:2px 9px}header button,header .hbtn{font-size:13px;padding:5px 10px}.meta{font-size:13px}}
+@media (max-width:520px){header h1{font-size:17px}header h1 .logo{height:44px;width:44px}header button,header .hbtn{font-size:13px;padding:5px 10px}}
 
 /* ---------- upcoming events ---------- */
-.upBlock{padding:6px 12px}
+.upBlock{padding:14px 14px 8px}
 .upc{border-top:1px solid var(--line)}
 .upc:first-of-type{border-top:0}
 .upc summary{cursor:pointer;display:flex;gap:10px;align-items:center;justify-content:space-between;padding:8px 0;list-style:none}
 .upc summary::-webkit-details-marker{display:none}
-.upc summary::before{content:"▸";color:var(--muted);margin-right:6px;flex:none}
-.upc[open] summary::before{content:"▾"}
+.upc summary::before{content:"";width:7px;height:7px;border:solid var(--muted);border-width:0 2px 2px 0;transform:rotate(-45deg);margin:0 6px 0 2px;flex:none}
+.upc[open] summary::before{transform:rotate(45deg)}
 .upc .upT{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
 .upc .upS{font-size:13px;overflow-wrap:anywhere}
 .upc .pill{flex:none;white-space:nowrap;font-variant-numeric:tabular-nums}
 .upc .upB{padding:0 0 10px 18px}
 
 /* A finished event's final standings: the first thing on the page, larger than the rest. */
-.final { border-color: var(--ok, #3a9); }
-.final h3 { font-size: 24px; margin: 0 0 10px; }
+.final { border-color: var(--ok); }
+.final h3 { font-size: 22px; margin: 0 0 10px; }
 .final table { font-size: 16px; }
 .final td.nm { font-weight: 700; }
 
 /* "Last updated · Refresh" bar at the top of the home and Admin pages. */
 .refreshBar{display:flex;align-items:center;justify-content:flex-end;gap:10px;max-width:1280px;margin:0 auto;padding:8px 16px 0;font-size:13px}
 .refreshBar[hidden]{display:none}
+.refreshBar button,#refresh{display:inline-flex;align-items:center;gap:6px}
+nav:not(:empty) + .refreshBar{padding-top:0}
+.refreshBar:not([hidden]) + main{padding-top:10px}
 
 /* Disputed series list (staff) and the player's short note */
 .disputes{margin:8px 0 0;padding-left:20px}
@@ -347,7 +365,7 @@ header{padding-top:10px;padding-bottom:10px}
 .disputeBox .count{float:right}
 
 /* In-game lobby (room + passcode): player series card, staff editor and staff Lobbies list */
-.lobby{display:flex;flex-wrap:wrap;gap:6px 18px;margin:0 0 10px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.lobby{display:flex;flex-wrap:wrap;gap:6px 18px;margin:0 0 10px;padding:8px 12px;border:1px solid var(--line);border-radius:var(--rCtl);background:var(--panel2)}
 .lobby code,.lobbies code{font-size:1.1em;font-weight:700;user-select:all;letter-spacing:.04em}
 details.lobbies summary{cursor:pointer}
 details.lobbies table{margin-top:8px}
@@ -381,15 +399,13 @@ table.lb .lbm{display:none;font-size:12px;color:var(--muted);font-variant-numeri
 
 @media (max-width:520px){
   /* Header: two rows, not stuck to the top (it took ~120px of every screen). */
-  header{position:static;gap:6px 10px}
+  header{position:relative;gap:6px 10px}
   header h1{flex:1 1 auto;min-width:0}
-  header h1 .sub{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .meta .online,.meta .hide-sm{display:none}
-  .demo-banner{position:static}
   /* Stats: one panel deep, not a box inside a panel. */
   #app.panel>.box{border:0;padding:2px 0 0;margin-bottom:0}
   /* Tabs: one sideways-scrolling row instead of wrapping "Hall of fame" onto its own line. */
-  nav{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  nav{flex-wrap:nowrap;overflow:auto hidden;scrollbar-width:none}
   nav::-webkit-scrollbar{display:none}
   nav button{flex:none;padding:8px 12px}
 }
@@ -397,18 +413,19 @@ table.lb .lbm{display:none;font-size:12px;color:var(--muted);font-variant-numeri
 /* Touch: 40px+ targets on the controls people actually tap. */
 @media (pointer:coarse){
   header button,header .hbtn,nav button,.btabs button,button.chipb,.filters select,.filters input,.refreshBar button{min-height:40px}
-  header .hbtn{display:inline-flex;align-items:center}
+  header .seg button{min-height:34px}
   .scorebox input{height:44px;font-size:18px}
   .series-card button.primary{min-height:44px;padding:8px 18px}
   details.help summary{padding:8px 0}
   th button.sort{min-height:32px}
 }
-.dtitle .count{font:500 14px/1.4 system-ui,sans-serif;font-style:normal;letter-spacing:0}
+.dtitle .count{font-size:14px;font-weight:500;letter-spacing:0}
 
 /* Phones: body a step up for one-handed reading; form fields at 16px so iOS Safari doesn't zoom the page on focus. */
-@media (max-width:520px){body{font-size:15px}.box h3,h3{font-size:17px}}
+@media (max-width:520px){body{font-size:15px}.box h3,h3{font-size:16px}}
 @media (pointer:coarse){select,input:not([type=checkbox]):not([type=radio]),textarea{font-size:16px}}
-.bt.me.lost{color:var(--muted)}
+.bt.me .seed{color:var(--theadInk)}
+.bt.me.lost{color:var(--theadInk)}
 
 /* ---------- sections inside a panel ---------- */
 /* A panel holds one thing (an event, the leaderboard); its parts are sections, not cards inside a card:
@@ -417,4 +434,4 @@ table.lb .lbm{display:none;font-size:12px;color:var(--muted);font-variant-numeri
 .panel .box:first-child{border-top:0;padding-top:0;margin-top:0}
 .panel .box.final{border-top:2px solid var(--ok)}
 .panel .grid2>.box{margin-top:0;border-top:0;padding-top:0}
-.panel .scroll{border:0;border-radius:0} /* the table's header band and row rules frame it already */
+

@@ -2,6 +2,17 @@
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const $ = (id) => document.getElementById(id);
 
+/** Line icons (24px grid, 1.75 stroke), the same set as Lineups and Trade Hub. */
+const ICON_PATH = {
+  refresh: '<path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/>',
+  stats: '<path d="M4 20h16"/><path d="M7 16v-5M12 16V5M17 16V9"/>',
+  trophy: '<path d="M8 4h8v5a4 4 0 0 1-8 0V4z"/><path d="M8 6H4.5c0 3 1.5 4.5 3.7 4.7M16 6h3.5c0 3-1.5 4.5-3.7 4.7M12 13v4M8.5 20h7M10 17h4"/>',
+  admin: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+  exit: '<path d="M14 4h5v16h-5"/><path d="M4 12h10M10 8l4 4-4 4"/>',
+  caret: '<path d="M6 9l6 6 6-6"/>',
+};
+const icon = (n) => `<svg class="ic${n === "caret" ? " caret" : ""}" viewBox="0 0 24 24" aria-hidden="true">${ICON_PATH[n]}</svg>`;
+
 const STATUS_LABEL = { draft: "Draft", signups_open: "Signups open", signups_closed: "Signups closed", team_review: "Team review", live: "Live", complete: "Complete", exported: "Exported" };
 const STATUS_PILL = { signups_open: "ok", team_review: "warn", live: "live", complete: "ok" };
 const fmt = (iso) => (iso ? new Date(iso).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" }) : "—");
@@ -90,11 +101,11 @@ function refreshBar(load) {
   if (!main || $("refreshBar")) return;
   const bar = document.createElement("div");
   bar.id = "refreshBar"; bar.className = "refreshBar"; bar.hidden = true; // shown after the first successful load
-  bar.innerHTML = `<span class="muted" id="updatedAt" aria-live="polite"></span><button type="button" id="refreshBtn">↻ Refresh</button>`;
+  bar.innerHTML = `<span class="muted" id="updatedAt" aria-live="polite"></span><button type="button" id="refreshBtn">${icon("refresh")}Refresh</button>`;
   main.before(bar);
   $("refreshBtn").onclick = async () => {
     const b = $("refreshBtn"); b.disabled = true; b.textContent = "Refreshing…";
-    try { await load(); } catch (e) { markStale(e); } finally { b.disabled = false; b.textContent = "↻ Refresh"; }
+    try { await load(); } catch (e) { markStale(e); } finally { b.disabled = false; b.innerHTML = `${icon("refresh")}Refresh`; }
   };
 }
 const clock = (d) => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit", timeZoneName: "short" }); // seconds, so a Refresh within the same minute visibly lands
@@ -198,43 +209,68 @@ function banner(el, text, kind = "bad") {
   el.textContent = text || "";
 }
 
-// ---- theme: Auto → Light → Dark (same behaviour as Lineups) ----
+// ---- theme: Dark (default), Light or Auto (same behaviour as Lineups and Trade Hub) ----
 const THEME_KEY = "rscev_theme";
-function applyTheme() {
-  let t = "auto";
-  try { t = localStorage.getItem(THEME_KEY) || "auto"; } catch { /* storage blocked */ }
+function themeChoice() {
+  try { return localStorage.getItem(THEME_KEY) || "dark"; } catch { return "dark"; /* storage blocked */ }
+}
+function applyTheme(t = themeChoice()) {
   const dark = t === "dark" || (t === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
   document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
-  const b = $("themeBtn");
-  if (b) b.textContent = `Theme: ${t[0].toUpperCase()}${t.slice(1)}`;
+  document.querySelectorAll("[data-theme-set]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.themeSet === t)));
 }
-function cycleTheme() {
-  let t = "auto";
-  try { t = localStorage.getItem(THEME_KEY) || "auto"; } catch { /* */ }
-  const next = { auto: "light", light: "dark", dark: "auto" }[t];
-  try { localStorage.setItem(THEME_KEY, next); } catch { /* */ }
+function setTheme(t) {
+  try { localStorage.setItem(THEME_KEY, t); } catch { /* applies to this page only */ }
+  applyTheme(t);
+}
+matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", () => applyTheme());
+
+/** The account menu: name, Theme and (when signed in) Sign out. label and head are HTML. */
+const accountMenu = (label, head, signOut = false) => `<div class="pop"><button type="button" id="acctBtn" aria-controls="acctMenu" aria-expanded="false" title="${signOut ? "Account and theme" : "Theme"}"><span id="who">${label}</span>${icon("caret")}</button>
+  <div class="menu" id="acctMenu" hidden>${head ? `<div class="mhead">${head}</div>` : ""}<div class="mrow"><span>Theme</span><span class="seg" role="group" aria-label="Theme">${["auto", "light", "dark"].map((t) => `<button type="button" data-theme-set="${t}" aria-pressed="false">${t[0].toUpperCase()}${t.slice(1)}</button>`).join("")}</span></div>
+  ${signOut ? `<button type="button" id="logoutBtn">Sign out</button>` : ""}</div></div>`;
+function toggleMenu(open) {
+  const m = $("acctMenu"); if (!m) return;
+  m.hidden = !open;
+  $("acctBtn").setAttribute("aria-expanded", String(open));
+}
+/** Fill the header's right side. The page redraws every minute: an unchanged header is left alone, and an open menu stays open. */
+let metaHtml = null;
+function setMeta(html) {
+  if (html !== metaHtml) {
+    const open = $("acctMenu") && !$("acctMenu").hidden, a = document.activeElement;
+    const sel = a?.closest("#meta") ? (a.id ? `#${a.id}` : a.dataset.themeSet ? `[data-theme-set="${a.dataset.themeSet}"]` : null) : null;
+    $("meta").innerHTML = metaHtml = html;
+    if (open) toggleMenu(true);
+    if (sel) $("meta").querySelector(sel)?.focus();
+  }
   applyTheme();
 }
-matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", applyTheme);
+document.addEventListener("click", (e) => {
+  const t = e.target.closest?.("[data-theme-set]");
+  if (t) return setTheme(t.dataset.themeSet);
+  if (e.target.closest?.("#acctBtn")) return toggleMenu($("acctMenu").hidden);
+  if (!e.target.closest?.("#acctMenu")) toggleMenu(false);
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && $("acctMenu") && !$("acctMenu").hidden) { toggleMenu(false); $("acctBtn").focus(); }
+});
+document.addEventListener("focusin", (e) => { if (!e.target.closest?.(".pop")) toggleMenu(false); });
 
 /** Header right side. page: "home" | "admin" | "stats" */
 function renderHeader(me, page) {
   const meta = $("meta");
   const parts = [];
-  parts.push(page === "stats" ? `<a class="hbtn" href="/">Tournament</a>` : `<a class="hbtn" href="/stats">Stats</a>`);
+  parts.push(page === "stats" ? `<a class="hbtn" href="/">${icon("trophy")}Tournament</a>` : `<a class="hbtn" href="/stats">${icon("stats")}Stats</a>`);
   if (me?.loggedIn) {
-    if (page === "admin") parts.push(`<a class="hbtn" href="/">Public view</a>`);
-    else if (me.isAdmin) parts.push(`<a class="hbtn" href="/admin">Admin</a>`);
+    if (page === "admin") parts.push(`<a class="hbtn" href="/">${icon("trophy")}Public view</a>`);
+    else if (me.isAdmin) parts.push(`<a class="hbtn" href="/admin">${icon("admin")}Admin</a>`);
   }
-  parts.push(`<span class="acct">`);
   if (me?.loggedIn && me.online) parts.push(`<span class="online" title="${esc(me.online.names ? "Online now: " + me.online.names.join(", ") : "Signed in and active in the last 5 minutes")}"><i></i>${me.online.count} online</span>`);
-  if (me?.loggedIn) parts.push(`<span class="who"><span class="who-label">Signed in as </span><b>${esc(me.username ?? "")}</b></span>`);
-  parts.push(`<button id="themeBtn" title="Theme">Theme: Auto</button>`);
   // Pages that show the sign-in card (home, or any page while the server check blocks the visitor) have their own button, so the header one is left out there.
-  if (me?.loggedIn) parts.push(`<button id="logoutBtn">Sign out</button>`);
-  else if (page !== "home" && !me?.gate) parts.push(`<a class="hbtn primary" href="/auth/login">Sign in with Discord</a>`);
-  parts.push(`</span>`);
-  meta.innerHTML = parts.join("");
+  if (!me?.loggedIn && page !== "home" && !me?.gate) parts.push(`<a class="hbtn primary" href="/auth/login">Sign in with Discord</a>`);
+  parts.push(me?.loggedIn ? accountMenu(esc(me.username || "Account"), `Signed in as <b>${esc(me.username ?? "")}</b>`, true) : accountMenu("Theme", ""));
+  setMeta(parts.join(""));
   const h1a = document.querySelector("header h1 a");
   if (h1a && me?.season && !document.getElementById("seasonTag")) h1a.insertAdjacentHTML("afterend", `<span class="season" id="seasonTag">Season ${Number(me.season)}</span>`);
   // Staff keep working while the site is in maintenance mode: remind them everyone else is locked out.
@@ -243,9 +279,7 @@ function renderHeader(me, page) {
     if (!mb) { mb = document.createElement("div"); mb.id = "maintBanner"; mb.className = "banner warn"; mb.style.margin = "0"; mb.style.borderRadius = "0"; meta.closest("header")?.after(mb); }
     mb.textContent = "Maintenance mode is on: only staff can use the site right now." + (me.role === "admin" ? " Turn it off on the Admin tab." : "");
   } else mb?.remove();
-  $("themeBtn").onclick = cycleTheme;
   if ($("logoutBtn")) $("logoutBtn").onclick = async () => { await fetch("/auth/logout", { method: "POST" }); location.href = "/"; };
-  applyTheme();
 }
 
 /** "Bo5" for best-of series, "3 games" for fixed group series, "1 game" for tiebreakers. */
